@@ -1,5 +1,6 @@
 import { createClient } from '@libsql/client/web';
-import { db, type Document, type ActionItem, type Category, type AnalysisJob, type ChatMessage, type AppSettingsRow } from './schema.ts';
+import { db } from './schema.ts';
+import type { Document, ActionItem, Category, AnalysisJob, ChatMessage, AppSettingsRow } from '../domain/model/index.ts';
 import type { Table } from 'dexie';
 
 let client: ReturnType<typeof createClient> | null = null;

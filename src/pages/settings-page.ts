@@ -4,7 +4,7 @@ import { getSettings, saveSettings, type AppSettings } from '../db/config-store.
 import { db } from '../db/schema.ts';
 import { resetProvider, testConnection, getAIProvider } from '../ai/analyzer.ts';
 import { initTurso, getLastError, pushSettingsNow, isTursoConnected, autoPullAll, startPeriodicSync } from '../db/turso-sync.ts';
-import type { Category } from '../db/schema.ts';
+import type { Category } from '../domain/model/index.ts';
 import type { LocalProvider } from '../ai/local.ts';
 import { v4 as uuid } from 'uuid';
 import { type ToastNotification } from '../components/toast-notification.ts';

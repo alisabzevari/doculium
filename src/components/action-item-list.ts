@@ -2,7 +2,7 @@ import { LitElement, html } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
 import { repeat } from 'lit/directives/repeat.js';
 import { markActionItemDone } from '../db/document-store.ts';
-import type { ActionItem } from '../db/schema.ts';
+import type { ActionItem } from '../domain/model/index.ts';
 
 @customElement('action-item-list')
 export class ActionItemList extends LitElement {

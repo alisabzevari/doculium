@@ -1,7 +1,7 @@
 import { LitElement, html } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
 import { getPendingActionItems, getStats, getRecentDocuments } from '../db/document-store.ts';
-import type { ActionItem, Document } from '../db/schema.ts';
+import type { ActionItem, Document } from '../domain/model/index.ts';
 import { getStorageProvider, getStorageConfig } from '../services/storage/registry.ts';
 import { scanAndImport, scanAndImportRoot, type ScanProgress } from '../services/bulk-import.ts';
 

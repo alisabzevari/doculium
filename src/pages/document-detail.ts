@@ -5,7 +5,7 @@ import { marked } from 'marked';
 import { getDocument, getActionItemsByDocument, deleteDocument, addAnalysisJob, updateDocument, resetDocumentForAnalysis } from '../db/document-store.ts';
 import { processQueue } from '../services/analysis-queue.ts';
 import { getStorageProvider } from '../services/storage/registry.ts';
-import type { Document, ActionItem } from '../db/schema.ts';
+import type { Document, ActionItem } from '../domain/model/index.ts';
 import { v4 as uuid } from 'uuid';
 import { stripCodeFence } from '../utils/markdown.ts';
 
