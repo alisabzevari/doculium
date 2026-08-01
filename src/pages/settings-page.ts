@@ -4,7 +4,9 @@ import { getSettings, saveSettings, type AppSettings } from '../db/config-store.
 import { db } from '../db/schema.ts';
 import { resetProvider, testConnection, getAIProvider } from '../ai/analyzer.ts';
 import { initTurso, getLastError, pushSettingsNow, isTursoConnected, autoPullAll, startPeriodicSync } from '../db/turso-sync.ts';
-import type { Category } from '../domain/model/category.ts';
+import type { Category, CategoryId } from '../domain/model/category.ts';
+import type { PendingDeletionId } from '../domain/model/pending-deletion.ts';
+import { brandId } from '../domain/model/id.ts';
 import type { LocalProvider } from '../ai/local.ts';
 import { v4 as uuid } from 'uuid';
 import { type ToastNotification } from '../components/toast-notification.ts';
@@ -147,7 +149,7 @@ export class SettingsPage extends LitElement {
     const name = this.newCategoryName.trim();
     if (!name) return;
     const cat: Category = {
-      id: uuid(),
+      id: brandId<CategoryId>(uuid()),
       name,
       icon: '📄',
       color: 'ghost',
@@ -164,9 +166,9 @@ export class SettingsPage extends LitElement {
     }
   }
 
-  private async removeCategory(id: string) {
+  private async removeCategory(id: CategoryId) {
     const now = new Date().toISOString();
-    await db.pendingDeletions.add({ id: `cat-${id}`, tableName: 'categories', recordId: id, createdAt: now });
+    await db.pendingDeletions.add({ id: brandId<PendingDeletionId>(`cat-${id}`), tableName: 'categories', recordId: id, createdAt: now });
     await db.categories.delete(id);
     this.categories = this.categories.filter(c => c.id !== id);
     if (isTursoConnected()) {

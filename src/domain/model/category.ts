@@ -1,5 +1,9 @@
+import type { BrandedId } from './id.ts';
+
+export type CategoryId = BrandedId<'Category'>;
+
 export interface Category {
-  id: string;
+  id: CategoryId;
   name: string;
   icon: string;
   color: string;

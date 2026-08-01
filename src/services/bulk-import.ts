@@ -1,6 +1,9 @@
 import { extractTextFromPDF } from '../utils/pdf-parser.ts';
 import { addDocument, findDocumentByHash, findDocumentByDropboxHash, updateDocument, addAnalysisJob } from '../db/document-store.ts';
 import { v4 as uuid } from 'uuid';
+import { brandId } from '../domain/model/id.ts';
+import type { DocumentId } from '../domain/model/document.ts';
+import type { AnalysisJobId } from '../domain/model/analysis-job.ts';
 import { getStorageProvider } from './storage/registry.ts';
 import { computeFileHash, readFileAsText } from './storage/utils.ts';
 
@@ -83,7 +86,7 @@ export async function scanAndImport(
 
           const now = new Date().toISOString();
           await addDocument({
-            id: uuid(),
+            id: brandId<DocumentId>(uuid()),
             originalName: entry.name,
             originalPath: entry.path,
             storedPath,
@@ -172,7 +175,7 @@ export async function scanAndImportRoot(
           }
 
           const now = new Date().toISOString();
-          const docId = uuid();
+          const docId = brandId<DocumentId>(uuid());
           await addDocument({
             id: docId,
             originalName: entry.name,
@@ -192,7 +195,7 @@ export async function scanAndImportRoot(
           });
 
           await addAnalysisJob({
-            id: uuid(),
+            id: brandId<AnalysisJobId>(uuid()),
             documentId: docId,
             status: 'queued',
             provider: '',

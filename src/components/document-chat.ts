@@ -5,6 +5,10 @@ import { marked } from 'marked';
 import { chatWithDocument } from '../ai/analyzer.ts';
 import { getChatMessages, addChatMessage, clearChatMessages, addActionItem, markActionItemDone, getActionItemsByDocument } from '../db/document-store.ts';
 import { v4 as uuid } from 'uuid';
+import { brandId } from '../domain/model/id.ts';
+import type { DocumentId } from '../domain/model/document.ts';
+import type { ChatMessageId } from '../domain/model/chat-message.ts';
+import type { ActionItemId } from '../domain/model/action-item.ts';
 import type { ToolDefinition, ToolCall, ChatMessage } from '../ai/types.ts';
 import { stripCodeFence } from '../utils/markdown.ts';
 
@@ -53,7 +57,7 @@ const TOOLS: ToolDefinition[] = [
 @customElement('document-chat')
 export class DocumentChat extends LitElement {
   @property({ attribute: false }) extractedText = '';
-  @property({ attribute: false }) documentId = '';
+  @property({ attribute: false }) documentId: DocumentId = brandId<DocumentId>('');
   @state() private messages: DisplayMessage[] = [];
   @state() private loading = false;
   @state() private input = '';
@@ -80,7 +84,7 @@ export class DocumentChat extends LitElement {
     if (!this.documentId) return;
     const now = new Date().toISOString();
     await addChatMessage({
-      id: uuid(),
+      id: brandId<ChatMessageId>(uuid()),
       documentId: this.documentId,
       role,
       content,
@@ -97,7 +101,7 @@ export class DocumentChat extends LitElement {
         const valid = ['low', 'medium', 'high', 'critical'].includes(urgency) ? urgency : 'medium';
         const now = new Date().toISOString();
         await addActionItem({
-          id: uuid(),
+          id: brandId<ActionItemId>(uuid()),
           documentId: this.documentId,
           text,
           urgency: valid as any,
@@ -111,7 +115,7 @@ export class DocumentChat extends LitElement {
       }
       case 'mark_action_item_done': {
         const id = String(toolCall.arguments.id || '');
-        await markActionItemDone(id);
+        await markActionItemDone(brandId<ActionItemId>(id));
         return JSON.stringify({ success: true });
       }
       case 'list_action_items': {

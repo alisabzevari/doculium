@@ -1,11 +1,13 @@
 import { createClient } from '@libsql/client/web';
+import { brandId } from '../domain/model/id.ts';
 import { db } from './schema.ts';
 import type { Document } from '../domain/model/document.ts';
 import type { ActionItem } from '../domain/model/action-item.ts';
 import type { Category } from '../domain/model/category.ts';
 import type { AnalysisJob } from '../domain/model/analysis-job.ts';
 import type { ChatMessage } from '../domain/model/chat-message.ts';
-import type { AppSettingsRow } from '../domain/model/app-settings.ts';
+import type { AppSettingsRow, AppSettingsRowId } from '../domain/model/app-settings.ts';
+import type { CategoryId } from '../domain/model/category.ts';
 import type { Table } from 'dexie';
 
 let client: ReturnType<typeof createClient> | null = null;
@@ -198,7 +200,7 @@ export async function syncDocuments(
     }
 
     async function pushTable<T extends { id: string; updatedAt: string }>(
-      table: Table<T, string>,
+      table: Table<T, T['id']>,
       sql: string,
       argsFn: (row: T) => any[],
       label: string,
@@ -242,7 +244,7 @@ export async function syncDocuments(
 
     // ── RECOVER: re-push local records that were deleted on remote ──
     async function recoverTable<T extends { id: string }>(
-      table: Table<T, string>,
+      table: Table<T, T['id']>,
       remoteTableName: string,
       sql: string,
       argsFn: (row: T) => any[],
@@ -313,7 +315,7 @@ export async function syncDocuments(
     // ── PULL: remote → local ──
 
     async function pullTable<T extends { id: string; updatedAt: string }>(
-      table: Table<T, string>,
+      table: Table<T, T['id']>,
       sql: string,
       mapFn: (row: Record<string, unknown>) => T,
       label: string,
@@ -343,7 +345,7 @@ export async function syncDocuments(
         let tags: string[] = [];
         try { tags = JSON.parse(row.tags as string || '[]'); } catch { /* ignore */ }
         return {
-          id: row.id as string, originalName: row.originalName as string || '',
+          id: brandId(row.id), originalName: row.originalName as string || '',
           originalPath: row.originalPath as string || '',
           storedPath: row.storedPath as string || null,
           fileType: row.fileType as string || '',
@@ -373,7 +375,7 @@ export async function syncDocuments(
     await pullTable(db.actionItems,
       `SELECT * FROM action_items WHERE updatedAt > ?`,
       (row): ActionItem => ({
-        id: row.id as string, documentId: row.documentId as string || '',
+        id: brandId(row.id), documentId: brandId(row.documentId || ''),
         text: row.text as string || '',
         urgency: (row.urgency as ActionItem['urgency']) || 'medium',
         completed: (row.completed as number) === 1,
@@ -387,7 +389,7 @@ export async function syncDocuments(
     await pullTable(db.categories,
       `SELECT * FROM categories WHERE updatedAt > ?`,
       (row): Category => ({
-        id: row.id as string, name: row.name as string || '',
+        id: brandId(row.id), name: row.name as string || '',
         icon: row.icon as string || '📄',
         color: row.color as string || 'ghost',
         isBuiltIn: (row.isBuiltIn as number) === 1,
@@ -400,7 +402,7 @@ export async function syncDocuments(
     await pullTable(db.analysisJobs,
       `SELECT * FROM analysis_jobs WHERE updatedAt > ?`,
       (row): AnalysisJob => ({
-        id: row.id as string, documentId: row.documentId as string || '',
+        id: brandId(row.id), documentId: brandId(row.documentId || ''),
         status: (row.status as AnalysisJob['status']) || 'queued',
         provider: row.provider as string || '',
         model: row.model as string || '',
@@ -417,7 +419,7 @@ export async function syncDocuments(
     await pullTable(db.chatMessages,
       `SELECT * FROM chat_messages WHERE updatedAt > ?`,
       (row): ChatMessage => ({
-        id: row.id as string, documentId: row.documentId as string || '',
+        id: brandId(row.id), documentId: brandId(row.documentId || ''),
         role: (row.role as ChatMessage['role']) || 'user',
         content: row.content as string || '',
         createdAt: row.createdAt as string || syncStartedAt,
@@ -428,7 +430,7 @@ export async function syncDocuments(
     await pullTable(db.appSettings,
       `SELECT * FROM app_settings WHERE updatedAt > ?`,
       (row): AppSettingsRow => ({
-        id: row.id as string || 'default',
+        id: brandId(row.id || 'default'),
         analysisPrompt: row.analysisPrompt as string || '',
         searchPrompt: row.searchPrompt as string || '',
         chatPrompt: row.chatPrompt as string || '',
@@ -460,7 +462,7 @@ export async function autoPullAll(): Promise<void> {
     await ensureTables();
 
     async function pullTable<T extends { id: string; updatedAt: string }>(
-      table: Table<T, string>,
+      table: Table<T, T['id']>,
       sql: string,
       mapFn: (row: Record<string, unknown>) => T,
     ) {
@@ -494,7 +496,7 @@ export async function autoPullAll(): Promise<void> {
         let tags: string[] = [];
         try { tags = JSON.parse(row.tags as string || '[]'); } catch { /* ignore */ }
         return {
-          id: row.id as string, originalName: row.originalName as string || '',
+          id: brandId(row.id), originalName: row.originalName as string || '',
           originalPath: row.originalPath as string || '',
           storedPath: row.storedPath as string || null,
           fileType: row.fileType as string || '',
@@ -524,7 +526,7 @@ export async function autoPullAll(): Promise<void> {
     await pullTable(db.actionItems,
       `SELECT * FROM action_items`,
       (row): ActionItem => ({
-        id: row.id as string, documentId: row.documentId as string || '',
+        id: brandId(row.id), documentId: brandId(row.documentId || ''),
         text: row.text as string || '',
         urgency: (row.urgency as ActionItem['urgency']) || 'medium',
         completed: (row.completed as number) === 1,
@@ -538,7 +540,7 @@ export async function autoPullAll(): Promise<void> {
     await pullTable(db.categories,
       `SELECT * FROM categories`,
       (row): Category => ({
-        id: row.id as string, name: row.name as string || '',
+        id: brandId(row.id), name: row.name as string || '',
         icon: row.icon as string || '📄',
         color: row.color as string || 'ghost',
         isBuiltIn: (row.isBuiltIn as number) === 1,
@@ -551,7 +553,7 @@ export async function autoPullAll(): Promise<void> {
     await pullTable(db.analysisJobs,
       `SELECT * FROM analysis_jobs`,
       (row): AnalysisJob => ({
-        id: row.id as string, documentId: row.documentId as string || '',
+        id: brandId(row.id), documentId: brandId(row.documentId || ''),
         status: (row.status as AnalysisJob['status']) || 'queued',
         provider: row.provider as string || '',
         model: row.model as string || '',
@@ -568,7 +570,7 @@ export async function autoPullAll(): Promise<void> {
     await pullTable(db.chatMessages,
       `SELECT * FROM chat_messages`,
       (row): ChatMessage => ({
-        id: row.id as string, documentId: row.documentId as string || '',
+        id: brandId(row.id), documentId: brandId(row.documentId || ''),
         role: (row.role as ChatMessage['role']) || 'user',
         content: row.content as string || '',
         createdAt: row.createdAt as string || new Date().toISOString(),
@@ -579,7 +581,7 @@ export async function autoPullAll(): Promise<void> {
     await pullTable(db.appSettings,
       `SELECT * FROM app_settings`,
       (row): AppSettingsRow => ({
-        id: row.id as string || 'default',
+        id: brandId(row.id || 'default'),
         analysisPrompt: row.analysisPrompt as string || '',
         searchPrompt: row.searchPrompt as string || '',
         chatPrompt: row.chatPrompt as string || '',
@@ -600,7 +602,7 @@ export async function incrementalPull(): Promise<void> {
     const syncStartedAt = new Date().toISOString();
 
     async function pullTable<T extends { id: string; updatedAt: string }>(
-      table: Table<T, string>,
+      table: Table<T, T['id']>,
       sql: string,
       mapFn: (row: Record<string, unknown>) => T,
     ) {
@@ -627,7 +629,7 @@ export async function incrementalPull(): Promise<void> {
         let tags: string[] = [];
         try { tags = JSON.parse(row.tags as string || '[]'); } catch { /* ignore */ }
         return {
-          id: row.id as string, originalName: row.originalName as string || '',
+          id: brandId(row.id), originalName: row.originalName as string || '',
           originalPath: row.originalPath as string || '',
           storedPath: row.storedPath as string || null,
           fileType: row.fileType as string || '',
@@ -657,7 +659,7 @@ export async function incrementalPull(): Promise<void> {
     await pullTable(db.actionItems,
       `SELECT * FROM action_items WHERE updatedAt > ?`,
       (row): ActionItem => ({
-        id: row.id as string, documentId: row.documentId as string || '',
+        id: brandId(row.id), documentId: brandId(row.documentId || ''),
         text: row.text as string || '',
         urgency: (row.urgency as ActionItem['urgency']) || 'medium',
         completed: (row.completed as number) === 1,
@@ -671,7 +673,7 @@ export async function incrementalPull(): Promise<void> {
     await pullTable(db.categories,
       `SELECT * FROM categories WHERE updatedAt > ?`,
       (row): Category => ({
-        id: row.id as string, name: row.name as string || '',
+        id: brandId(row.id), name: row.name as string || '',
         icon: row.icon as string || '📄',
         color: row.color as string || 'ghost',
         isBuiltIn: (row.isBuiltIn as number) === 1,
@@ -684,7 +686,7 @@ export async function incrementalPull(): Promise<void> {
     await pullTable(db.analysisJobs,
       `SELECT * FROM analysis_jobs WHERE updatedAt > ?`,
       (row): AnalysisJob => ({
-        id: row.id as string, documentId: row.documentId as string || '',
+        id: brandId(row.id), documentId: brandId(row.documentId || ''),
         status: (row.status as AnalysisJob['status']) || 'queued',
         provider: row.provider as string || '',
         model: row.model as string || '',
@@ -701,7 +703,7 @@ export async function incrementalPull(): Promise<void> {
     await pullTable(db.chatMessages,
       `SELECT * FROM chat_messages WHERE updatedAt > ?`,
       (row): ChatMessage => ({
-        id: row.id as string, documentId: row.documentId as string || '',
+        id: brandId(row.id), documentId: brandId(row.documentId || ''),
         role: (row.role as ChatMessage['role']) || 'user',
         content: row.content as string || '',
         createdAt: row.createdAt as string || syncStartedAt,
@@ -712,7 +714,7 @@ export async function incrementalPull(): Promise<void> {
     await pullTable(db.appSettings,
       `SELECT * FROM app_settings WHERE updatedAt > ?`,
       (row): AppSettingsRow => ({
-        id: row.id as string || 'default',
+        id: brandId(row.id || 'default'),
         analysisPrompt: row.analysisPrompt as string || '',
         searchPrompt: row.searchPrompt as string || '',
         chatPrompt: row.chatPrompt as string || '',
@@ -749,7 +751,7 @@ export async function pushSettingsNow(): Promise<boolean> {
       await db.pendingDeletions.bulkDelete(catDeletions.map(d => d.id));
     }
 
-    const settingsRow = await db.appSettings.get('default');
+    const settingsRow = await db.appSettings.get(brandId<AppSettingsRowId>('default'));
     if (settingsRow) {
       const remoteResult = await client.execute({ sql: 'SELECT updatedAt FROM app_settings WHERE id = ?', args: ['default'] });
       const remoteUpdatedAt = remoteResult.rows[0]?.updatedAt as string | undefined;
@@ -763,7 +765,7 @@ export async function pushSettingsNow(): Promise<boolean> {
         if (remoteRow.rows[0]) {
           const r = remoteRow.rows[0] as Record<string, unknown>;
           const merged: AppSettingsRow = {
-            id: 'default',
+            id: brandId<AppSettingsRowId>('default'),
             analysisPrompt: r.analysisPrompt as string || '',
             searchPrompt: r.searchPrompt as string || '',
             chatPrompt: r.chatPrompt as string || '',
@@ -778,7 +780,7 @@ export async function pushSettingsNow(): Promise<boolean> {
       if (remoteRow.rows[0]) {
         const r = remoteRow.rows[0] as Record<string, unknown>;
         await db.appSettings.put({
-          id: 'default',
+          id: brandId<AppSettingsRowId>('default'),
           analysisPrompt: r.analysisPrompt as string || '',
           searchPrompt: r.searchPrompt as string || '',
           chatPrompt: r.chatPrompt as string || '',
@@ -806,14 +808,14 @@ export async function pushSettingsNow(): Promise<boolean> {
       }
     }
 
-    const localCatIds = new Set(localCats.map(c => c.id));
+    const localCatIds = new Set(localCats.map(c => c.id as string));
     for (const [remoteId, remoteUpdated] of remoteCatMap) {
       if (!localCatIds.has(remoteId)) {
         const remoteRow = await client.execute({ sql: 'SELECT * FROM categories WHERE id = ?', args: [remoteId] });
         if (remoteRow.rows[0]) {
           const r = remoteRow.rows[0] as Record<string, unknown>;
           await db.categories.put({
-            id: r.id as string,
+            id: brandId<CategoryId>(r.id as string),
             name: r.name as string || '',
             icon: r.icon as string || '📄',
             color: r.color as string || 'ghost',

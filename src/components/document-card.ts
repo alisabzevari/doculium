@@ -1,6 +1,8 @@
 import { LitElement, html } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import type { Document } from '../domain/model/document.ts';
+import type { AnalysisJobId } from '../domain/model/analysis-job.ts';
+import { brandId } from '../domain/model/id.ts';
 import { db } from '../db/schema.ts';
 import { addAnalysisJob, resetDocumentForAnalysis } from '../db/document-store.ts';
 import { processQueue } from '../services/analysis-queue.ts';
@@ -30,7 +32,7 @@ export class DocumentCard extends LitElement {
       await resetDocumentForAnalysis(this.document.id);
     }
     await addAnalysisJob({
-      id: uuid(),
+      id: brandId<AnalysisJobId>(uuid()),
       documentId: this.document.id,
       status: 'queued',
       provider: '',

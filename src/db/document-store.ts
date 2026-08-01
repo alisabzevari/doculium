@@ -1,9 +1,13 @@
 import {
   db,
   type Document,
+  type DocumentId,
   type ActionItem,
+  type ActionItemId,
   type AnalysisJob,
+  type AnalysisJobId,
   type ChatMessage,
+  type ChatMessageId,
 } from "./schema.ts";
 import { getClient } from './turso-sync.ts';
 
@@ -54,7 +58,7 @@ async function upsertChatMessageOnTurso(msg: ChatMessage): Promise<void> {
   );
 }
 
-export async function addDocument(doc: Document): Promise<string> {
+export async function addDocument(doc: Document): Promise<DocumentId> {
   const now = new Date().toISOString();
   const full = { ...doc, updatedAt: doc.updatedAt || now };
   requireOnline();
@@ -64,7 +68,7 @@ export async function addDocument(doc: Document): Promise<string> {
 }
 
 export async function updateDocument(
-  id: string,
+  id: DocumentId,
   changes: Partial<Document>,
 ): Promise<void> {
   const now = new Date().toISOString();
@@ -80,7 +84,7 @@ export async function updateDocument(
   });
 }
 
-export async function getDocument(id: string): Promise<Document | undefined> {
+export async function getDocument(id: DocumentId): Promise<Document | undefined> {
   return db.documents.get(id);
 }
 
@@ -152,7 +156,7 @@ export async function searchDocuments(query: string): Promise<Document[]> {
   );
 }
 
-export async function addActionItem(item: ActionItem): Promise<string> {
+export async function addActionItem(item: ActionItem): Promise<ActionItemId> {
   const now = new Date().toISOString();
   const full = { ...item, updatedAt: item.updatedAt || now };
   requireOnline();
@@ -162,7 +166,7 @@ export async function addActionItem(item: ActionItem): Promise<string> {
 }
 
 export async function updateActionItem(
-  id: string,
+  id: ActionItemId,
   changes: Partial<ActionItem>,
 ): Promise<void> {
   const now = new Date().toISOString();
@@ -176,7 +180,7 @@ export async function updateActionItem(
 }
 
 export async function getActionItemsByDocument(
-  docId: string,
+  docId: DocumentId,
 ): Promise<ActionItem[]> {
   return db.actionItems.where("documentId").equals(docId).toArray();
 }
@@ -189,7 +193,7 @@ export async function getPendingActionItems(): Promise<ActionItem[]> {
   });
 }
 
-export async function markActionItemDone(id: string): Promise<void> {
+export async function markActionItemDone(id: ActionItemId): Promise<void> {
   const now = new Date().toISOString();
   requireOnline();
   const existing = await db.actionItems.get(id);
@@ -208,7 +212,7 @@ export async function getFailedDocuments(): Promise<Document[]> {
   return db.documents.where("status").equals("error").toArray();
 }
 
-export async function deleteDocument(id: string): Promise<void> {
+export async function deleteDocument(id: DocumentId): Promise<void> {
   requireOnline();
   const relatedItems = await db.actionItems.where('documentId').equals(id).toArray();
   const relatedJobs = await db.analysisJobs.where('documentId').equals(id).toArray();
@@ -245,7 +249,7 @@ export async function deleteAllDocuments(): Promise<number> {
   return ids.length;
 }
 
-export async function resetDocumentForAnalysis(id: string): Promise<void> {
+export async function resetDocumentForAnalysis(id: DocumentId): Promise<void> {
   requireOnline();
   const existing = await db.documents.get(id);
   if (!existing) return;
@@ -267,7 +271,7 @@ export async function resetDocumentForAnalysis(id: string): Promise<void> {
   await db.documents.put(merged);
 }
 
-export async function addAnalysisJob(job: AnalysisJob): Promise<string> {
+export async function addAnalysisJob(job: AnalysisJob): Promise<AnalysisJobId> {
   const now = new Date().toISOString();
   const full = { ...job, updatedAt: job.updatedAt || now };
   requireOnline();
@@ -277,7 +281,7 @@ export async function addAnalysisJob(job: AnalysisJob): Promise<string> {
 }
 
 export async function updateAnalysisJob(
-  id: string,
+  id: AnalysisJobId,
   changes: Partial<AnalysisJob>,
 ): Promise<void> {
   const now = new Date().toISOString();
@@ -308,14 +312,14 @@ export async function getStats() {
   return { docs, analyzed, pending, urgent };
 }
 
-export async function getChatMessages(docId: string): Promise<ChatMessage[]> {
+export async function getChatMessages(docId: DocumentId): Promise<ChatMessage[]> {
   return db.chatMessages
     .where('documentId')
     .equals(docId)
     .sortBy('createdAt');
 }
 
-export async function addChatMessage(msg: ChatMessage): Promise<string> {
+export async function addChatMessage(msg: ChatMessage): Promise<ChatMessageId> {
   const now = new Date().toISOString();
   const full = { ...msg, updatedAt: msg.updatedAt || now };
   requireOnline();
@@ -324,7 +328,7 @@ export async function addChatMessage(msg: ChatMessage): Promise<string> {
   return msg.id;
 }
 
-export async function clearChatMessages(docId: string): Promise<void> {
+export async function clearChatMessages(docId: DocumentId): Promise<void> {
   requireOnline();
   const messages = await db.chatMessages.where('documentId').equals(docId).toArray();
   for (const msg of messages) await tursoDelete('chat_messages', msg.id);

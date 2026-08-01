@@ -1,34 +1,42 @@
 import Dexie, { type Table } from 'dexie';
+import { brandId } from '../domain/model/id.ts';
 
-import type { Document, DocumentStatus } from '../domain/model/document.ts';
-import type { ActionItem } from '../domain/model/action-item.ts';
-import type { Category } from '../domain/model/category.ts';
-import type { AnalysisJob, AnalysisJobStatus } from '../domain/model/analysis-job.ts';
-import type { ChatMessage, ChatRole } from '../domain/model/chat-message.ts';
-import type { PendingDeletion } from '../domain/model/pending-deletion.ts';
-import type { AppSettingsRow } from '../domain/model/app-settings.ts';
+import type { Document, DocumentId, DocumentStatus } from '../domain/model/document.ts';
+import type { ActionItem, ActionItemId } from '../domain/model/action-item.ts';
+import type { Category, CategoryId } from '../domain/model/category.ts';
+import type { AnalysisJob, AnalysisJobId, AnalysisJobStatus } from '../domain/model/analysis-job.ts';
+import type { ChatMessage, ChatMessageId, ChatRole } from '../domain/model/chat-message.ts';
+import type { PendingDeletion, PendingDeletionId } from '../domain/model/pending-deletion.ts';
+import type { AppSettingsRow, AppSettingsRowId } from '../domain/model/app-settings.ts';
 
 export type {
   Document,
+  DocumentId,
   DocumentStatus,
   ActionItem,
+  ActionItemId,
   Category,
+  CategoryId,
   AnalysisJob,
+  AnalysisJobId,
   AnalysisJobStatus,
   ChatMessage,
+  ChatMessageId,
   ChatRole,
   PendingDeletion,
+  PendingDeletionId,
   AppSettingsRow,
+  AppSettingsRowId,
 };
 
 export class DoculiumDB extends Dexie {
-  documents!: Table<Document, string>;
-  actionItems!: Table<ActionItem, string>;
-  categories!: Table<Category, string>;
-  analysisJobs!: Table<AnalysisJob, string>;
-  chatMessages!: Table<ChatMessage, string>;
-  pendingDeletions!: Table<PendingDeletion, string>;
-  appSettings!: Table<AppSettingsRow, string>;
+  documents!: Table<Document, DocumentId>;
+  actionItems!: Table<ActionItem, ActionItemId>;
+  categories!: Table<Category, CategoryId>;
+  analysisJobs!: Table<AnalysisJob, AnalysisJobId>;
+  chatMessages!: Table<ChatMessage, ChatMessageId>;
+  pendingDeletions!: Table<PendingDeletion, PendingDeletionId>;
+  appSettings!: Table<AppSettingsRow, AppSettingsRowId>;
 
   constructor() {
     super('doculium');
@@ -64,12 +72,13 @@ export const db = new DoculiumDB();
 
 export async function getDefaultCategories(): Promise<Category[]> {
   const now = new Date().toISOString();
+  const id = (s: string) => brandId<CategoryId>(s);
   return [
-    { id: 'cat-home', name: 'Home', icon: '🏠', color: 'primary', isBuiltIn: true, order: 0, createdAt: now, updatedAt: now },
-    { id: 'cat-education', name: 'Education', icon: '🎓', color: 'secondary', isBuiltIn: true, order: 1, createdAt: now, updatedAt: now },
-    { id: 'cat-car', name: 'Car', icon: '🚗', color: 'error', isBuiltIn: true, order: 2, createdAt: now, updatedAt: now },
-    { id: 'cat-medical', name: 'Medical', icon: '🏥', color: 'success', isBuiltIn: true, order: 3, createdAt: now, updatedAt: now },
-    { id: 'cat-misc', name: 'Misc', icon: '📋', color: 'ghost', isBuiltIn: true, order: 4, createdAt: now, updatedAt: now },
-    { id: 'cat-work', name: 'Work', icon: '💼', color: 'warning', isBuiltIn: true, order: 5, createdAt: now, updatedAt: now },
+    { id: id('cat-home'), name: 'Home', icon: '🏠', color: 'primary', isBuiltIn: true, order: 0, createdAt: now, updatedAt: now },
+    { id: id('cat-education'), name: 'Education', icon: '🎓', color: 'secondary', isBuiltIn: true, order: 1, createdAt: now, updatedAt: now },
+    { id: id('cat-car'), name: 'Car', icon: '🚗', color: 'error', isBuiltIn: true, order: 2, createdAt: now, updatedAt: now },
+    { id: id('cat-medical'), name: 'Medical', icon: '🏥', color: 'success', isBuiltIn: true, order: 3, createdAt: now, updatedAt: now },
+    { id: id('cat-misc'), name: 'Misc', icon: '📋', color: 'ghost', isBuiltIn: true, order: 4, createdAt: now, updatedAt: now },
+    { id: id('cat-work'), name: 'Work', icon: '💼', color: 'warning', isBuiltIn: true, order: 5, createdAt: now, updatedAt: now },
   ];
 }

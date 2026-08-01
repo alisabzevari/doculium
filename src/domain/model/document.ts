@@ -1,9 +1,12 @@
 import type { Urgency } from './common.ts';
+import type { BrandedId } from './id.ts';
+
+export type DocumentId = BrandedId<'Document'>;
 
 export type DocumentStatus = 'pending' | 'analyzing' | 'analyzed' | 'error';
 
 export interface Document {
-  id: string;
+  id: DocumentId;
   originalName: string;
   originalPath: string;
   storedPath: string | null;

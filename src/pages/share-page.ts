@@ -2,6 +2,8 @@ import { LitElement, html } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
 import { addDocument, findDocumentByHash, updateDocument } from '../db/document-store.ts';
 import { v4 as uuid } from 'uuid';
+import { brandId } from '../domain/model/id.ts';
+import type { DocumentId } from '../domain/model/document.ts';
 import { getStorageProvider } from '../services/storage/registry.ts';
 import { computeFileHash, readFileAsText } from '../services/storage/utils.ts';
 import { extractTextFromPDF } from '../utils/pdf-parser.ts';
@@ -63,7 +65,7 @@ export class SharePage extends LitElement {
 
       const now = new Date().toISOString();
       await addDocument({
-        id: uuid(),
+        id: brandId<DocumentId>(uuid()),
         originalName: fileName,
         originalPath: fileName,
         storedPath: null,

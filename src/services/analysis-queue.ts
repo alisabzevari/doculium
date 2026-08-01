@@ -11,6 +11,8 @@ import { db } from '../db/schema.ts';
 import { v4 as uuid } from 'uuid';
 import { getSettings } from '../db/config-store.ts';
 import { getStorageProvider } from './storage/registry.ts';
+import { brandId } from '../domain/model/id.ts';
+import type { ActionItemId } from '../domain/model/action-item.ts';
 
 function dateFromResult(r: AnalysisResult): string {
   if (r.dateFrom) return r.dateFrom.slice(0, 10);
@@ -97,7 +99,7 @@ export async function processQueue(
       for (const itemText of result.actionItems) {
         const now = new Date().toISOString();
         await addActionItem({
-          id: uuid(),
+          id: brandId<ActionItemId>(uuid()),
           documentId: doc.id,
           text: itemText,
           urgency: result.urgency,

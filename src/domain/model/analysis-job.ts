@@ -1,8 +1,13 @@
+import type { BrandedId } from './id.ts';
+import type { DocumentId } from './document.ts';
+
+export type AnalysisJobId = BrandedId<'AnalysisJob'>;
+
 export type AnalysisJobStatus = 'queued' | 'running' | 'completed' | 'failed';
 
 export interface AnalysisJob {
-  id: string;
-  documentId: string;
+  id: AnalysisJobId;
+  documentId: DocumentId;
   status: AnalysisJobStatus;
   provider: string;
   model: string;

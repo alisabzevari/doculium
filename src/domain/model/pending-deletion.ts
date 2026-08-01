@@ -1,5 +1,9 @@
+import type { BrandedId } from './id.ts';
+
+export type PendingDeletionId = BrandedId<'PendingDeletion'>;
+
 export interface PendingDeletion {
-  id: string;
+  id: PendingDeletionId;
   tableName: string;
   recordId: string;
   createdAt: string;

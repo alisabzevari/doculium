@@ -5,8 +5,10 @@ import { marked } from 'marked';
 import { getDocument, getActionItemsByDocument, deleteDocument, addAnalysisJob, updateDocument, resetDocumentForAnalysis } from '../db/document-store.ts';
 import { processQueue } from '../services/analysis-queue.ts';
 import { getStorageProvider } from '../services/storage/registry.ts';
-import type { Document } from '../domain/model/document.ts';
+import type { Document, DocumentId } from '../domain/model/document.ts';
 import type { ActionItem } from '../domain/model/action-item.ts';
+import type { AnalysisJobId } from '../domain/model/analysis-job.ts';
+import { brandId } from '../domain/model/id.ts';
 import { v4 as uuid } from 'uuid';
 import { stripCodeFence } from '../utils/markdown.ts';
 
@@ -41,7 +43,7 @@ export class DocumentDetail extends LitElement {
   const path = window.location.pathname;
   const id = path.split('/library/')[1];
   if (id) {
-   this.doc = await getDocument(id) ?? null;
+   this.doc = await getDocument(brandId<DocumentId>(id)) ?? null;
    if (this.doc) {
     await this._loadActionItems();
     const provider = await getStorageProvider();
@@ -94,7 +96,7 @@ export class DocumentDetail extends LitElement {
       await updateDocument(this.doc.id, { status: 'pending', error: null });
     }
     await addAnalysisJob({
-      id: uuid(),
+      id: brandId<AnalysisJobId>(uuid()),
       documentId: this.doc.id,
       status: 'queued',
       provider: '',

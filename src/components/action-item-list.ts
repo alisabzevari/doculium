@@ -3,6 +3,8 @@ import { customElement, property } from 'lit/decorators.js';
 import { repeat } from 'lit/directives/repeat.js';
 import { markActionItemDone } from '../db/document-store.ts';
 import type { ActionItem } from '../domain/model/action-item.ts';
+import type { ActionItemId } from '../domain/model/action-item.ts';
+import { brandId } from '../domain/model/id.ts';
 
 @customElement('action-item-list')
 export class ActionItemList extends LitElement {
@@ -15,7 +17,7 @@ export class ActionItemList extends LitElement {
     const checkbox = e.target as HTMLInputElement;
     const id = checkbox.dataset.id;
     if (id) {
-      await markActionItemDone(id);
+      await markActionItemDone(brandId<ActionItemId>(id));
       this.requestUpdate();
     }
   }

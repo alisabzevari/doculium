@@ -3,7 +3,9 @@ import { customElement, state, query } from 'lit/decorators.js';
 import { getAllDocuments, getDocument, searchDocuments, getDocumentsByYear, getYearCounts, getCategoryNames, getCategoryCountsForYear, getStats, deleteAllDocuments, addAnalysisJob, resetDocumentForAnalysis } from '../db/document-store.ts';
 import { processQueue } from '../services/analysis-queue.ts';
 import { db } from '../db/schema.ts';
-import type { Document } from '../domain/model/document.ts';
+import type { Document, DocumentId } from '../domain/model/document.ts';
+import type { AnalysisJobId } from '../domain/model/analysis-job.ts';
+import { brandId } from '../domain/model/id.ts';
 import type { ConfirmDialog } from '../components/confirm-dialog.ts';
 import { v4 as uuid } from 'uuid';
 
@@ -132,7 +134,7 @@ export class LibraryPage extends LitElement {
         await resetDocumentForAnalysis(doc.id);
       }
       await addAnalysisJob({
-        id: uuid(),
+        id: brandId<AnalysisJobId>(uuid()),
         documentId: doc.id,
         status: 'queued',
         provider: '',
@@ -195,7 +197,7 @@ export class LibraryPage extends LitElement {
   private async _analyzeSelected() {
     const ids = Array.from(this.selectedIds);
     if (ids.length === 0) return;
-    const docs = (await Promise.all(ids.map(id => getDocument(id)))).filter((d): d is Document =>
+    const docs = (await Promise.all(ids.map(id => getDocument(brandId<DocumentId>(id))))).filter((d): d is Document =>
       d !== undefined && (d.status === 'pending' || d.status === 'error' || d.status === 'analyzed')
     );
     if (docs.length === 0) return;
@@ -206,7 +208,7 @@ export class LibraryPage extends LitElement {
         await resetDocumentForAnalysis(doc.id);
       }
       await addAnalysisJob({
-        id: uuid(),
+        id: brandId<AnalysisJobId>(uuid()),
         documentId: doc.id,
         status: 'queued',
         provider: '',
