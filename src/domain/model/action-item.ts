@@ -10,8 +10,8 @@ export interface ActionItem {
   text: string;
   urgency: Urgency;
   completed: boolean;
-  completedAt: string | null;
-  createdAt: string;
-  updatedAt: string;
-  dueDate: string | null;
+  completedAt: Temporal.Instant | null;
+  createdAt: Temporal.Instant;
+  updatedAt: Temporal.Instant;
+  dueDate: Temporal.PlainDate | null;
 }

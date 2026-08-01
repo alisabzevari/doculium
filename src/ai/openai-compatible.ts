@@ -1,4 +1,5 @@
 import type { AIProvider, AIProviderConfig, AnalysisResult, AnalyzeOptions, ChatMessage, ToolDefinition, ChatResult, ToolCall } from './types.ts';
+import { parseDateValue } from './parse-result.ts';
 
 export class OpenAICompatibleProvider implements AIProvider {
   readonly name = 'OpenAI Compatible';
@@ -141,8 +142,8 @@ export class OpenAICompatibleProvider implements AIProvider {
       year: Number(parsed.year) || new Date().getFullYear(),
       month: parsed.month != null ? Number(parsed.month) : null,
       suggestedFilename: String(parsed.suggestedFilename ?? ''),
-      dateFrom: parsed.dateFrom ? String(parsed.dateFrom) : null,
-      dateTo: parsed.dateTo ? String(parsed.dateTo) : null,
+      dateFrom: parseDateValue(parsed.dateFrom),
+      dateTo: parseDateValue(parsed.dateTo),
       tags: Array.isArray(parsed.tags) ? parsed.tags.map(String) : [],
     };
   }

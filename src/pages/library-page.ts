@@ -97,8 +97,8 @@ export class LibraryPage extends LitElement {
     }
 
     collection.sort((a, b) => {
-      const dateA = a.dateFrom || (a.year ? `${a.year}-01-01` : a.createdAt);
-      const dateB = b.dateFrom || (b.year ? `${b.year}-01-01` : b.createdAt);
+      const dateA = a.dateFrom ? a.dateFrom.toString() : (a.year ? `${a.year}-01-01` : a.createdAt.toString());
+      const dateB = b.dateFrom ? b.dateFrom.toString() : (b.year ? `${b.year}-01-01` : b.createdAt.toString());
       return dateB.localeCompare(dateA);
     });
 
@@ -128,7 +128,7 @@ export class LibraryPage extends LitElement {
     const pending = await db.documents.where("status").anyOf("pending", "error", "analyzed").toArray();
     if (pending.length === 0) return;
     this.analyzing = true;
-    const now = new Date().toISOString();
+    const now = Temporal.Now.instant();
     for (const doc of pending) {
       if (doc.status === 'analyzed') {
         await resetDocumentForAnalysis(doc.id);
@@ -202,7 +202,7 @@ export class LibraryPage extends LitElement {
     );
     if (docs.length === 0) return;
     this.analyzing = true;
-    const now = new Date().toISOString();
+    const now = Temporal.Now.instant();
     for (const doc of docs) {
       if (doc.status === 'analyzed') {
         await resetDocumentForAnalysis(doc.id);

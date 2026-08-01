@@ -27,7 +27,7 @@ export class DocumentCard extends LitElement {
     e.stopPropagation();
     if (this.analyzing) return;
     this.analyzing = true;
-    const now = new Date().toISOString();
+    const now = Temporal.Now.instant();
     if (this.document.status === 'analyzed') {
       await resetDocumentForAnalysis(this.document.id);
     }
@@ -127,9 +127,8 @@ export class DocumentCard extends LitElement {
           <div class="flex items-center gap-1.5 flex-wrap">
             ${d.category ? html`<span class="badge badge-xs badge-soft">${this._categoryIcon || '📄'} ${d.category}</span>` : ''}
             ${(() => {
-              const fmt = (s: string) => s.slice(0, 10);
-              if (d.dateFrom && d.dateTo) return html`<span class="text-xs opacity-40">${fmt(d.dateFrom)} → ${fmt(d.dateTo)}</span>`;
-              if (d.dateFrom) return html`<span class="text-xs opacity-40">${fmt(d.dateFrom)}</span>`;
+              if (d.dateFrom && d.dateTo) return html`<span class="text-xs opacity-40">${d.dateFrom} → ${d.dateTo}</span>`;
+              if (d.dateFrom) return html`<span class="text-xs opacity-40">${d.dateFrom}</span>`;
               if (d.year) return html`<span class="text-xs opacity-40">${d.year}</span>`;
               return '';
             })()}

@@ -10,6 +10,6 @@ export interface ChatMessage {
   documentId: DocumentId;
   role: ChatRole;
   content: string;
-  createdAt: string;
-  updatedAt: string;
+  createdAt: Temporal.Instant;
+  updatedAt: Temporal.Instant;
 }

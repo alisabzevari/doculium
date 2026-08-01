@@ -1,42 +1,52 @@
 import Dexie, { type Table } from 'dexie';
 import { brandId } from '../domain/model/id.ts';
 
-import type { Document, DocumentId, DocumentStatus } from '../domain/model/document.ts';
-import type { ActionItem, ActionItemId } from '../domain/model/action-item.ts';
-import type { Category, CategoryId } from '../domain/model/category.ts';
-import type { AnalysisJob, AnalysisJobId, AnalysisJobStatus } from '../domain/model/analysis-job.ts';
-import type { ChatMessage, ChatMessageId, ChatRole } from '../domain/model/chat-message.ts';
-import type { PendingDeletion, PendingDeletionId } from '../domain/model/pending-deletion.ts';
-import type { AppSettingsRow, AppSettingsRowId } from '../domain/model/app-settings.ts';
+import type { DocumentId, DocumentStatus } from '../domain/model/document.ts';
+import type { ActionItemId } from '../domain/model/action-item.ts';
+import type { CategoryId } from '../domain/model/category.ts';
+import type { AnalysisJobId, AnalysisJobStatus } from '../domain/model/analysis-job.ts';
+import type { ChatMessageId, ChatRole } from '../domain/model/chat-message.ts';
+import type { PendingDeletionId } from '../domain/model/pending-deletion.ts';
+import type { AppSettingsRecord, AppSettingsRecordId } from '../domain/model/app-settings.ts';
+import type {
+  DocumentRow,
+  ActionItemRow,
+  CategoryRow,
+  AnalysisJobRow,
+  ChatMessageRow,
+  PendingDeletionRow,
+  AppSettingsRow,
+} from './rows.ts';
 
 export type {
-  Document,
+  DocumentRow,
   DocumentId,
   DocumentStatus,
-  ActionItem,
+  ActionItemRow,
   ActionItemId,
-  Category,
+  CategoryRow,
   CategoryId,
-  AnalysisJob,
+  AnalysisJobRow,
   AnalysisJobId,
   AnalysisJobStatus,
-  ChatMessage,
+  ChatMessageRow,
   ChatMessageId,
   ChatRole,
-  PendingDeletion,
+  PendingDeletionRow,
   PendingDeletionId,
+  AppSettingsRecord,
+  AppSettingsRecordId,
   AppSettingsRow,
-  AppSettingsRowId,
 };
 
 export class DoculiumDB extends Dexie {
-  documents!: Table<Document, DocumentId>;
-  actionItems!: Table<ActionItem, ActionItemId>;
-  categories!: Table<Category, CategoryId>;
-  analysisJobs!: Table<AnalysisJob, AnalysisJobId>;
-  chatMessages!: Table<ChatMessage, ChatMessageId>;
-  pendingDeletions!: Table<PendingDeletion, PendingDeletionId>;
-  appSettings!: Table<AppSettingsRow, AppSettingsRowId>;
+  documents!: Table<DocumentRow, DocumentId>;
+  actionItems!: Table<ActionItemRow, ActionItemId>;
+  categories!: Table<CategoryRow, CategoryId>;
+  analysisJobs!: Table<AnalysisJobRow, AnalysisJobId>;
+  chatMessages!: Table<ChatMessageRow, ChatMessageId>;
+  pendingDeletions!: Table<PendingDeletionRow, PendingDeletionId>;
+  appSettings!: Table<AppSettingsRow, AppSettingsRecordId>;
 
   constructor() {
     super('doculium');
@@ -70,8 +80,8 @@ export class DoculiumDB extends Dexie {
 
 export const db = new DoculiumDB();
 
-export async function getDefaultCategories(): Promise<Category[]> {
-  const now = new Date().toISOString();
+export async function getDefaultCategories(): Promise<CategoryRow[]> {
+  const now = Temporal.Now.instant().toString();
   const id = (s: string) => brandId<CategoryId>(s);
   return [
     { id: id('cat-home'), name: 'Home', icon: '🏠', color: 'primary', isBuiltIn: true, order: 0, createdAt: now, updatedAt: now },

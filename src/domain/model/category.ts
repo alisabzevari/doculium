@@ -9,6 +9,6 @@ export interface Category {
   color: string;
   isBuiltIn: boolean;
   order: number;
-  createdAt: string;
-  updatedAt: string;
+  createdAt: Temporal.Instant;
+  updatedAt: Temporal.Instant;
 }

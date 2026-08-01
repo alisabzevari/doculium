@@ -82,7 +82,7 @@ export class DocumentChat extends LitElement {
 
   private async _save(role: 'user' | 'assistant', content: string) {
     if (!this.documentId) return;
-    const now = new Date().toISOString();
+    const now = Temporal.Now.instant();
     await addChatMessage({
       id: brandId<ChatMessageId>(uuid()),
       documentId: this.documentId,
@@ -99,7 +99,7 @@ export class DocumentChat extends LitElement {
         const text = String(toolCall.arguments.text || '');
         const urgency = (toolCall.arguments.urgency as string) || 'medium';
         const valid = ['low', 'medium', 'high', 'critical'].includes(urgency) ? urgency : 'medium';
-        const now = new Date().toISOString();
+        const now = Temporal.Now.instant();
         await addActionItem({
           id: brandId<ActionItemId>(uuid()),
           documentId: this.documentId,

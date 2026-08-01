@@ -21,15 +21,15 @@ export interface Document {
   category: string;
   year: number | null;
   month: number | null;
-  dateFrom: string | null;
-  dateTo: string | null;
+  dateFrom: Temporal.PlainDate | null;
+  dateTo: Temporal.PlainDate | null;
   suggestedFilename: string | null;
   tags: string[];
   confidence: number;
   status: DocumentStatus;
   error: string | null;
-  createdAt: string;
-  updatedAt: string;
-  syncedAt: string | null;
+  createdAt: Temporal.Instant;
+  updatedAt: Temporal.Instant;
+  syncedAt: Temporal.Instant | null;
   dropboxContentHash?: string;
 }

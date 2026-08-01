@@ -14,8 +14,8 @@ export interface AnalysisJob {
   promptTokens: number;
   completionTokens: number;
   error: string | null;
-  startedAt: string | null;
-  completedAt: string | null;
-  createdAt: string;
-  updatedAt: string;
+  startedAt: Temporal.Instant | null;
+  completedAt: Temporal.Instant | null;
+  createdAt: Temporal.Instant;
+  updatedAt: Temporal.Instant;
 }

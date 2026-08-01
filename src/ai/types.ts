@@ -8,8 +8,8 @@ export interface AnalysisResult {
   year: number;
   month: number | null;
   suggestedFilename: string;
-  dateFrom: string | null;
-  dateTo: string | null;
+  dateFrom: Temporal.PlainDate | null;
+  dateTo: Temporal.PlainDate | null;
   tags: string[];
 }
 

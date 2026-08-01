@@ -1,6 +1,6 @@
 import { db, getDefaultCategories } from './schema.ts';
 import { brandId } from '../domain/model/id.ts';
-import type { AppSettingsRowId } from '../domain/model/app-settings.ts';
+import type { AppSettingsRecordId } from '../domain/model/app-settings.ts';
 import { getClient } from './turso-sync.ts';
 
 export interface AIProviderConfig {
@@ -120,7 +120,7 @@ export async function getSettings(): Promise<AppSettings> {
 
   let prompts: Partial<Pick<AppSettings, 'analysisPrompt' | 'searchPrompt' | 'chatPrompt' | 'improvePrompt'>> = {};
   try {
-    const row = await db.appSettings.get(brandId<AppSettingsRowId>('default'));
+    const row = await db.appSettings.get(brandId<AppSettingsRecordId>('default'));
     if (row) {
       prompts = {
         analysisPrompt: row.analysisPrompt,
@@ -140,10 +140,10 @@ export async function getSettings(): Promise<AppSettings> {
 }
 
 export async function saveSettings(settings: AppSettings): Promise<void> {
-  const now = new Date().toISOString();
+  const now = Temporal.Now.instant().toString();
 
   const appSettingsRow = {
-    id: brandId<AppSettingsRowId>('default'),
+    id: brandId<AppSettingsRecordId>('default'),
     analysisPrompt: settings.analysisPrompt,
     searchPrompt: settings.searchPrompt,
     chatPrompt: settings.chatPrompt,

@@ -1,5 +1,6 @@
 import type { AIProvider, AnalysisResult, AnalyzeOptions, ChatMessage, ToolDefinition, ChatResult } from './types.ts';
 import { CreateMLCEngine, type MLCEngine } from '@mlc-ai/web-llm';
+import { parseDateValue } from './parse-result.ts';
 
 let webGpuAvailable: boolean | null = null;
 
@@ -173,8 +174,8 @@ export class LocalProvider implements AIProvider {
       year: Number(parsed.year) || new Date().getFullYear(),
       month: parsed.month != null ? Number(parsed.month) : null,
       suggestedFilename: String(parsed.suggestedFilename ?? ''),
-      dateFrom: parsed.dateFrom ? String(parsed.dateFrom) : null,
-      dateTo: parsed.dateTo ? String(parsed.dateTo) : null,
+      dateFrom: parseDateValue(parsed.dateFrom),
+      dateTo: parseDateValue(parsed.dateTo),
       tags: Array.isArray(parsed.tags) ? parsed.tags.map(String) : [],
     };
   }

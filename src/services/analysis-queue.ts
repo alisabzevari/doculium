@@ -15,7 +15,7 @@ import { brandId } from '../domain/model/id.ts';
 import type { ActionItemId } from '../domain/model/action-item.ts';
 
 function dateFromResult(r: AnalysisResult): string {
-  if (r.dateFrom) return r.dateFrom.slice(0, 10);
+  if (r.dateFrom) return r.dateFrom.toString();
   if (r.year && r.month) {
     const m = String(r.month).padStart(2, '0');
     return `${r.year}-${m}-01`;
@@ -46,12 +46,12 @@ export async function processQueue(
   for (const job of jobs) {
     const doc = await getDocument(job.documentId);
     if (!doc || doc.status === 'analyzed') {
-      await updateAnalysisJob(job.id, { status: 'completed', completedAt: new Date().toISOString() });
+      await updateAnalysisJob(job.id, { status: 'completed', completedAt: Temporal.Now.instant() });
       done++;
       continue;
     }
 
-    await updateAnalysisJob(job.id, { status: 'running', startedAt: new Date().toISOString() });
+    await updateAnalysisJob(job.id, { status: 'running', startedAt: Temporal.Now.instant() });
     await updateDocument(doc.id, { status: 'analyzing' });
     onProgress?.({ docId: doc.id, status: 'analyzing', done, total });
 
@@ -97,7 +97,7 @@ export async function processQueue(
       });
 
       for (const itemText of result.actionItems) {
-        const now = new Date().toISOString();
+        const now = Temporal.Now.instant();
         await addActionItem({
           id: brandId<ActionItemId>(uuid()),
           documentId: doc.id,
@@ -115,7 +115,7 @@ export async function processQueue(
         status: 'completed',
         provider: settings.aiProvider.type,
         model: settings.aiProvider.model,
-        completedAt: new Date().toISOString(),
+        completedAt: Temporal.Now.instant(),
       });
 
       if (result.suggestedFilename && !doc.storedPath) {
@@ -155,7 +155,7 @@ export async function processQueue(
       await updateAnalysisJob(job.id, {
         status: 'failed',
         error: err.message,
-        completedAt: new Date().toISOString(),
+        completedAt: Temporal.Now.instant(),
       });
       done++;
       onProgress?.({ docId: doc.id, status: 'error', error: err.message, done, total });

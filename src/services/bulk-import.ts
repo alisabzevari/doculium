@@ -84,7 +84,7 @@ export async function scanAndImport(
             try { extractedText = await readFileAsText(file); } catch { extractedText = ''; }
           }
 
-          const now = new Date().toISOString();
+          const now = Temporal.Now.instant();
           await addDocument({
             id: brandId<DocumentId>(uuid()),
             originalName: entry.name,
@@ -174,7 +174,7 @@ export async function scanAndImportRoot(
             try { extractedText = await readFileAsText(file); } catch { extractedText = ''; }
           }
 
-          const now = new Date().toISOString();
+          const now = Temporal.Now.instant();
           const docId = brandId<DocumentId>(uuid());
           await addDocument({
             id: docId,

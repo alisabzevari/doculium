@@ -48,7 +48,7 @@ export class ActionItemList extends LitElement {
                     ${item.urgency}
                   </span>
                   ${item.dueDate ? html`<span class="text-xs opacity-50">Due ${item.dueDate}</span>` : ''}
-                  ${item.completedAt ? html`<span class="text-xs opacity-40">Done ${new Date(item.completedAt).toLocaleDateString()}</span>` : ''}
+                  ${item.completedAt ? html`<span class="text-xs opacity-40">Done ${item.completedAt.toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}</span>` : ''}
                 </div>
               </div>
             </div>

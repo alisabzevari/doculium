@@ -1,12 +1,12 @@
 import type { BrandedId } from './id.ts';
 
-export type AppSettingsRowId = BrandedId<'AppSettingsRow'>;
+export type AppSettingsRecordId = BrandedId<'AppSettingsRecord'>;
 
-export interface AppSettingsRow {
-  id: AppSettingsRowId;
+export interface AppSettingsRecord {
+  id: AppSettingsRecordId;
   analysisPrompt: string;
   searchPrompt: string;
   chatPrompt: string;
   improvePrompt: string;
-  updatedAt: string;
+  updatedAt: Temporal.Instant;
 }

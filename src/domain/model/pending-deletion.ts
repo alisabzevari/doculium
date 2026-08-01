@@ -6,5 +6,5 @@ export interface PendingDeletion {
   id: PendingDeletionId;
   tableName: string;
   recordId: string;
-  createdAt: string;
+  createdAt: Temporal.Instant;
 }

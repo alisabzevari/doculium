@@ -89,7 +89,7 @@ export class DocumentDetail extends LitElement {
   private async _analyze() {
     if (!this.doc || this.analyzing) return;
     this.analyzing = true;
-    const now = new Date().toISOString();
+    const now = Temporal.Now.instant();
     if (this.doc.status === 'analyzed') {
       await resetDocumentForAnalysis(this.doc.id);
     } else {
@@ -184,9 +184,8 @@ export class DocumentDetail extends LitElement {
         <div class="flex flex-wrap gap-3 text-sm">
           <div><span class="opacity-50">Category:</span> <strong>${d.category}</strong></div>
           ${(() => {
-            const fmt = (s: string) => s.slice(0, 10);
-            if (d.dateFrom && d.dateTo) return html`<div><span class="opacity-50">Date:</span> <strong>${fmt(d.dateFrom)} → ${fmt(d.dateTo)}</strong></div>`;
-            if (d.dateFrom) return html`<div><span class="opacity-50">Date:</span> <strong>${fmt(d.dateFrom)}</strong></div>`;
+            if (d.dateFrom && d.dateTo) return html`<div><span class="opacity-50">Date:</span> <strong>${d.dateFrom} → ${d.dateTo}</strong></div>`;
+            if (d.dateFrom) return html`<div><span class="opacity-50">Date:</span> <strong>${d.dateFrom}</strong></div>`;
             if (d.year) return html`<div><span class="opacity-50">Year:</span> <strong>${d.year}</strong></div>`;
             return '';
           })()}

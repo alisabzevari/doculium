@@ -6,6 +6,7 @@ import { resetProvider, testConnection, getAIProvider } from '../ai/analyzer.ts'
 import { initTurso, getLastError, pushSettingsNow, isTursoConnected, autoPullAll, startPeriodicSync } from '../db/turso-sync.ts';
 import type { Category, CategoryId } from '../domain/model/category.ts';
 import type { PendingDeletionId } from '../domain/model/pending-deletion.ts';
+import { categoryFromRow, categoryToRow } from '../db/mappers.ts';
 import { brandId } from '../domain/model/id.ts';
 import type { LocalProvider } from '../ai/local.ts';
 import { v4 as uuid } from 'uuid';
@@ -46,7 +47,7 @@ export class SettingsPage extends LitElement {
     super.connectedCallback();
     this.settings = await getSettings();
     document.documentElement.setAttribute('data-theme', this.settings.theme);
-    this.categories = await db.categories.toArray();
+    this.categories = (await db.categories.toArray()).map(categoryFromRow);
     this.syncStatus = isTursoConnected() ? '✅ Cloud connected' : '';
 
     this.storageConfig = getStorageConfig();
@@ -155,10 +156,10 @@ export class SettingsPage extends LitElement {
       color: 'ghost',
       isBuiltIn: false,
       order: this.categories.length,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
+      createdAt: Temporal.Now.instant(),
+      updatedAt: Temporal.Now.instant(),
     };
-    await db.categories.add(cat);
+    await db.categories.add(categoryToRow(cat));
     this.categories = [...this.categories, cat];
     this.newCategoryName = '';
     if (isTursoConnected()) {
@@ -167,7 +168,7 @@ export class SettingsPage extends LitElement {
   }
 
   private async removeCategory(id: CategoryId) {
-    const now = new Date().toISOString();
+    const now = Temporal.Now.instant().toString();
     await db.pendingDeletions.add({ id: brandId<PendingDeletionId>(`cat-${id}`), tableName: 'categories', recordId: id, createdAt: now });
     await db.categories.delete(id);
     this.categories = this.categories.filter(c => c.id !== id);
