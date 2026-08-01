@@ -71,7 +71,7 @@ export default defineConfig({
       filename: 'sw.ts',
       registerType: 'prompt',
       scope: '/doculium/',
-      includeAssets: ['icons/*.svg', 'logo.png'],
+      includeAssets: ['logo.png'],
       manifest: {
         name: 'Doculium',
         short_name: 'Doculium',
