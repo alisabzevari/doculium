@@ -1,25 +1,25 @@
 import Dexie, { type Table } from 'dexie';
 
-import type { Document } from '../domain/model/document.ts';
+import type { Document, DocumentStatus } from '../domain/model/document.ts';
 import type { ActionItem } from '../domain/model/action-item.ts';
 import type { Category } from '../domain/model/category.ts';
-import type { AnalysisJob } from '../domain/model/analysis-job.ts';
-import type { ChatMessage } from '../domain/model/chat-message.ts';
+import type { AnalysisJob, AnalysisJobStatus } from '../domain/model/analysis-job.ts';
+import type { ChatMessage, ChatRole } from '../domain/model/chat-message.ts';
 import type { PendingDeletion } from '../domain/model/pending-deletion.ts';
 import type { AppSettingsRow } from '../domain/model/app-settings.ts';
 
 export type {
   Document,
+  DocumentStatus,
   ActionItem,
   Category,
   AnalysisJob,
+  AnalysisJobStatus,
   ChatMessage,
+  ChatRole,
   PendingDeletion,
   AppSettingsRow,
-  DocumentStatus,
-  AnalysisJobStatus,
-  ChatRole,
-} from '../domain/model/index.ts';
+};
 
 export class DoculiumDB extends Dexie {
   documents!: Table<Document, string>;

@@ -1,6 +1,6 @@
 import { LitElement, html } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
-import type { Document } from '../domain/model/index.ts';
+import type { Document } from '../domain/model/document.ts';
 import { db } from '../db/schema.ts';
 import { addAnalysisJob, resetDocumentForAnalysis } from '../db/document-store.ts';
 import { processQueue } from '../services/analysis-queue.ts';

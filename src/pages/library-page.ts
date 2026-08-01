@@ -3,7 +3,7 @@ import { customElement, state, query } from 'lit/decorators.js';
 import { getAllDocuments, getDocument, searchDocuments, getDocumentsByYear, getYearCounts, getCategoryNames, getCategoryCountsForYear, getStats, deleteAllDocuments, addAnalysisJob, resetDocumentForAnalysis } from '../db/document-store.ts';
 import { processQueue } from '../services/analysis-queue.ts';
 import { db } from '../db/schema.ts';
-import type { Document } from '../domain/model/index.ts';
+import type { Document } from '../domain/model/document.ts';
 import type { ConfirmDialog } from '../components/confirm-dialog.ts';
 import { v4 as uuid } from 'uuid';
 

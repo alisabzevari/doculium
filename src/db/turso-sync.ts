@@ -1,6 +1,11 @@
 import { createClient } from '@libsql/client/web';
 import { db } from './schema.ts';
-import type { Document, ActionItem, Category, AnalysisJob, ChatMessage, AppSettingsRow } from '../domain/model/index.ts';
+import type { Document } from '../domain/model/document.ts';
+import type { ActionItem } from '../domain/model/action-item.ts';
+import type { Category } from '../domain/model/category.ts';
+import type { AnalysisJob } from '../domain/model/analysis-job.ts';
+import type { ChatMessage } from '../domain/model/chat-message.ts';
+import type { AppSettingsRow } from '../domain/model/app-settings.ts';
 import type { Table } from 'dexie';
 
 let client: ReturnType<typeof createClient> | null = null;
