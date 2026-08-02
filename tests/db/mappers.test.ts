@@ -11,6 +11,7 @@ import type { Document, DocumentId } from '../../src/domain/model/document.ts';
 import type { ActionItem } from '../../src/domain/model/action-item.ts';
 import type { Category } from '../../src/domain/model/category.ts';
 import { brandId } from '../../src/domain/model/id.ts';
+import { brandMarkdown } from '../../src/domain/model/markdown.ts';
 
 function makeDocument(): Document {
   return {
@@ -22,20 +23,23 @@ function makeDocument(): Document {
     fileSize: 1234,
     fileHash: 'abc123',
     extractedText: 'line one\nline two',
-    summary: 'June bank statement',
-    audience: 'me',
-    urgency: 'low',
-    taxRelevant: true,
-    category: 'Home',
-    year: 2026,
-    month: 6,
-    dateFrom: Temporal.PlainDate.from('2026-06-01'),
-    dateTo: Temporal.PlainDate.from('2026-06-30'),
-    suggestedFilename: 'bank-statement.pdf',
-    tags: ['bank', 'statement'],
-    confidence: 0.9,
+    markdown: brandMarkdown('# June bank statement'),
     status: 'analyzed',
-    error: null,
+    result: {
+      summary: 'June bank statement',
+      audience: 'me',
+      urgency: 'low',
+      actionItems: [],
+      taxRelevant: true,
+      category: 'Home',
+      year: 2026,
+      month: 6,
+      dateFrom: Temporal.PlainDate.from('2026-06-01'),
+      dateTo: Temporal.PlainDate.from('2026-06-30'),
+      suggestedFilename: 'bank-statement.pdf',
+      tags: ['bank', 'statement'],
+      confidence: 0.9,
+    },
     createdAt: Temporal.Instant.from('2026-06-30T12:00:00Z'),
     updatedAt: Temporal.Instant.from('2026-06-30T12:00:00Z'),
     syncedAt: null,
@@ -53,10 +57,14 @@ describe('document mappers', () => {
     expect(row.updatedAt).toBe('2026-06-30T12:00:00Z');
     expect(row.syncedAt).toBeNull();
     expect(row.urgency).toBe('low');
+    expect(row.markdown).toBe('# June bank statement');
 
     const back = documentFromRow(row);
-    expect(back.dateFrom?.toString()).toBe('2026-06-01');
-    expect(back.dateTo?.toString()).toBe('2026-06-30');
+    expect(back.status).toBe('analyzed');
+    if (back.status !== 'analyzed') throw new Error('expected analyzed');
+    expect(back.result.dateFrom?.toString()).toBe('2026-06-01');
+    expect(back.result.dateTo?.toString()).toBe('2026-06-30');
+    expect(back.result.confidence).toBe(0.9);
     expect(back.createdAt.toString()).toBe('2026-06-30T12:00:00Z');
     expect(back.syncedAt).toBeNull();
   });
@@ -76,8 +84,9 @@ describe('document mappers', () => {
     row.syncedAt = '';
 
     const doc = documentFromRow(row);
-    expect(doc.dateFrom).toBeNull();
-    expect(doc.dateTo).toBeNull();
+    if (doc.status !== 'analyzed') throw new Error('expected analyzed');
+    expect(doc.result.dateFrom).toBeNull();
+    expect(doc.result.dateTo).toBeNull();
     expect(doc.syncedAt).toBeNull();
   });
 });

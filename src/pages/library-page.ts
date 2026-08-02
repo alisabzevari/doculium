@@ -11,6 +11,21 @@ import { v4 as uuid } from 'uuid';
 
 const PAGE_SIZE = 20;
 
+function docYear(d: Document): number | null {
+  return d.status === 'analyzed' ? d.result.year : null;
+}
+
+function docCategory(d: Document): string {
+  return d.status === 'analyzed' ? d.result.category : '';
+}
+
+function docSortDate(d: Document): string {
+  const r = d.status === 'analyzed' ? d.result : null;
+  if (r?.dateFrom) return r.dateFrom.toString();
+  if (r?.year) return `${r.year}-01-01`;
+  return d.createdAt.toString();
+}
+
 @customElement('library-page')
 export class LibraryPage extends LitElement {
   createRenderRoot() { return this; }
@@ -84,7 +99,7 @@ export class LibraryPage extends LitElement {
     if (this.searchQuery && this.searchQuery.length >= 2) {
       collection = await searchDocuments(this.searchQuery);
       if (yearFilter !== null) {
-        collection = collection.filter(d => d.year === yearFilter);
+        collection = collection.filter(d => docYear(d) === yearFilter);
       }
     } else if (yearFilter !== null) {
       collection = await getDocumentsByYear(yearFilter);
@@ -93,12 +108,12 @@ export class LibraryPage extends LitElement {
     }
 
     if (this.selectedCategory) {
-      collection = collection.filter(d => d.category === this.selectedCategory);
+      collection = collection.filter(d => docCategory(d) === this.selectedCategory);
     }
 
     collection.sort((a, b) => {
-      const dateA = a.dateFrom ? a.dateFrom.toString() : (a.year ? `${a.year}-01-01` : a.createdAt.toString());
-      const dateB = b.dateFrom ? b.dateFrom.toString() : (b.year ? `${b.year}-01-01` : b.createdAt.toString());
+      const dateA = docSortDate(a);
+      const dateB = docSortDate(b);
       return dateB.localeCompare(dateA);
     });
 

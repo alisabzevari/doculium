@@ -73,10 +73,7 @@ export class SharePage extends LitElement {
         fileSize: file.size,
         fileHash: hash,
         extractedText,
-        summary: '', audience: '', urgency: 'medium', taxRelevant: false,
-        category: '', year: null, month: null,
-        dateFrom: null, dateTo: null, suggestedFilename: null,
-        tags: [], confidence: 0, status: 'pending', error: null,
+        status: 'imported',
         createdAt: now, updatedAt: now, syncedAt: null,
       });
 

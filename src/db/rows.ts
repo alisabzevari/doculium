@@ -16,6 +16,7 @@ export interface DocumentRow {
   fileSize: number;
   fileHash: string;
   extractedText: string;
+  markdown: string | null;
   summary: string;
   audience: string;
   urgency: Urgency;

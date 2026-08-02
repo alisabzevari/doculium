@@ -80,7 +80,10 @@ export class DocumentDetail extends LitElement {
 
   private async _deleteDoc() {
     if (!this.doc) return;
-    const ok = await this.confirmDialog.confirm(`Delete "${this.doc.suggestedFilename || this.doc.originalName}"? This cannot be undone.`);
+    const displayName = this.doc.status === 'analyzed'
+      ? (this.doc.result.suggestedFilename || this.doc.originalName)
+      : this.doc.originalName;
+    const ok = await this.confirmDialog.confirm(`Delete "${displayName}"? This cannot be undone.`);
     if (!ok) return;
     await deleteDocument(this.doc.id);
     window.dispatchEvent(new CustomEvent('navigate', { detail: { path: '/library' } }));
@@ -93,7 +96,7 @@ export class DocumentDetail extends LitElement {
     if (this.doc.status === 'analyzed') {
       await resetDocumentForAnalysis(this.doc.id);
     } else {
-      await updateDocument(this.doc.id, { status: 'pending', error: null });
+      await updateDocument(this.doc.id, { error: null });
     }
     await addAnalysisJob({
       id: brandId<AnalysisJobId>(uuid()),
@@ -125,6 +128,11 @@ export class DocumentDetail extends LitElement {
    if (!this.doc) return html`<div class="p-6"><span class="loading loading-spinner loading-lg"></span></div>`;
 
    const d = this.doc;
+   const r = d.status === 'analyzed' ? d.result : null;
+   const displayText = d.status === 'pending' ? ''
+     : d.status === 'converted' || d.status === 'analyzed' ? d.markdown
+     : d.status === 'error' ? (d.markdown || d.extractedText)
+     : d.extractedText;
    return html`
      <div class="p-6 max-w-4xl mx-auto space-y-6">
       <button class="tooltip btn btn-ghost btn-sm" data-tip="Back to Library" @click=${() => window.dispatchEvent(new CustomEvent('navigate', { detail: { path: '/library' } }))}>
@@ -135,12 +143,12 @@ export class DocumentDetail extends LitElement {
       <div class="bg-base-200 p-4 rounded-box">
        <div class="flex items-start justify-between gap-3 flex-wrap">
          <div class="min-w-0 flex-1">
-           <h1 class="text-lg font-bold truncate" title="${d.suggestedFilename || d.originalName}">${d.suggestedFilename || d.originalName}</h1>
+           <h1 class="text-lg font-bold truncate" title="${r?.suggestedFilename || d.originalName}">${r?.suggestedFilename || d.originalName}</h1>
           <div class="flex items-center gap-2 mt-1 flex-wrap">
            <p class="text-xs opacity-50 truncate" title="${d.storedPath || d.originalPath}">${d.storedPath || d.originalPath}</p>
-           <span class="badge badge-xs gap-1 ${d.urgency === 'critical' ? 'badge-error' : d.urgency === 'high' ? 'badge-warning' : 'badge-ghost'}">
-            ${d.urgency}</span>
-           ${d.taxRelevant ? html`<span class="badge badge-xs badge-warning">Tax</span>` : ''}
+           ${r?.urgency ? html`<span class="badge badge-xs gap-1 ${r.urgency === 'critical' ? 'badge-error' : r.urgency === 'high' ? 'badge-warning' : 'badge-ghost'}">
+            ${r.urgency}</span>` : ''}
+           ${r?.taxRelevant ? html`<span class="badge badge-xs badge-warning">Tax</span>` : ''}
            ${d.status === 'error' ? html`<span class="badge badge-xs badge-error">Failed</span>` : ''}
            ${d.status === 'pending' ? html`<span class="badge badge-xs badge-info">Pending</span>` : ''}
           </div>
@@ -182,48 +190,48 @@ export class DocumentDetail extends LitElement {
 
        <div class="bg-base-200 p-4 space-y-3">
         <div class="flex flex-wrap gap-3 text-sm">
-          <div><span class="opacity-50">Category:</span> <strong>${d.category}</strong></div>
+          <div><span class="opacity-50">Category:</span> <strong>${r?.category ?? ''}</strong></div>
           ${(() => {
-            if (d.dateFrom && d.dateTo) return html`<div><span class="opacity-50">Date:</span> <strong>${d.dateFrom} → ${d.dateTo}</strong></div>`;
-            if (d.dateFrom) return html`<div><span class="opacity-50">Date:</span> <strong>${d.dateFrom}</strong></div>`;
-            if (d.year) return html`<div><span class="opacity-50">Year:</span> <strong>${d.year}</strong></div>`;
+            if (r?.dateFrom && r.dateTo) return html`<div><span class="opacity-50">Date:</span> <strong>${r.dateFrom} → ${r.dateTo}</strong></div>`;
+            if (r?.dateFrom) return html`<div><span class="opacity-50">Date:</span> <strong>${r.dateFrom}</strong></div>`;
+            if (r?.year) return html`<div><span class="opacity-50">Year:</span> <strong>${r.year}</strong></div>`;
             return '';
           })()}
-          ${d.month ? html`<div><span class="opacity-50">Month:</span> <strong>${d.month}</strong></div>` : ''}
+          ${r?.month ? html`<div><span class="opacity-50">Month:</span> <strong>${r.month}</strong></div>` : ''}
          ${d.storedPath ? html`<div class="flex min-w-0 gap-1"><span class="opacity-50 shrink-0">Location:</span> <span class="truncate min-w-0 font-bold" title="${d.storedPath}">${d.storedPath}</span></div>` : ''}
         </div>
 
         ${d.status === 'error' ? html`
          <div class="alert alert-error text-sm">
-          <span>${d.error || 'Analysis failed'}</span>
+          <span>${d.error.message}</span>
          </div>
         ` : d.status === 'pending' ? html`
          <div class="alert alert-info text-sm">
           <span>Pending analysis</span>
          </div>
-        ` : d.status === 'analyzing' ? html`
+        ` : this.analyzing ? html`
          <div class="alert alert-info text-sm">
           <span class="loading loading-spinner loading-xs mr-2"></span>
           Analyzing...
          </div>
         ` : ''}
 
-        ${d.confidence > 0 ? html`
-         <div class="text-xs opacity-50">AI Confidence: ${Math.round(d.confidence * 100)}%</div>
+        ${r?.confidence ? html`
+         <div class="text-xs opacity-50">AI Confidence: ${Math.round(r.confidence * 100)}%</div>
         ` : ''}
        </div>
 
-       ${d.summary ? html`
+       ${r?.summary ? html`
         <div class="bg-base-200 p-4">
          <h2 class="font-semibold mb-2">Summary</h2>
-         <p class="text-sm">${d.summary}</p>
+         <p class="text-sm">${r.summary}</p>
         </div>
        ` : ''}
 
-       ${d.audience ? html`
+       ${r?.audience ? html`
         <div class="bg-base-200 p-4">
          <h2 class="font-semibold mb-2">Audience</h2>
-         <p class="text-sm">${d.audience}</p>
+         <p class="text-sm">${r.audience}</p>
         </div>
        ` : ''}
 
@@ -234,9 +242,9 @@ export class DocumentDetail extends LitElement {
         </div>
        ` : ''}
 
-       ${d.tags.length > 0 ? html`
+       ${r?.tags.length ? html`
         <div class="flex flex-wrap gap-2">
-         ${d.tags.map(t => html`<span class="badge badge-outline">${t}</span>`)}
+         ${r.tags.map(t => html`<span class="badge badge-outline">${t}</span>`)}
         </div>
        ` : ''}
 
@@ -245,9 +253,9 @@ export class DocumentDetail extends LitElement {
 
       ${this.activeTab === 'text' ? html`
        <div class="bg-base-200 p-4">
-        ${d.extractedText ? html`
+        ${displayText ? html`
          <div class="markdown-body text-sm overflow-auto max-h-[70vh] leading-relaxed">
-           ${unsafeHTML(marked.parse(stripCodeFence(d.extractedText)) as string)}
+           ${unsafeHTML(marked.parse(stripCodeFence(displayText)) as string)}
          </div>
         ` : html`
          <p class="text-sm opacity-50 text-center py-8">No extracted text available.</p>
@@ -287,7 +295,7 @@ export class DocumentDetail extends LitElement {
 
      ${this.activeTab === 'chat' ? html`
       <div class="bg-base-200">
-        <document-chat .extractedText=${d.extractedText} .documentId=${d.id}></document-chat>
+        <document-chat .extractedText=${displayText} .documentId=${d.id}></document-chat>
       </div>
      ` : ''}
      </div>

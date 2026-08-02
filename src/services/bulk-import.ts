@@ -63,16 +63,12 @@ export async function scanAndImport(
           }
 
           const isOrganized = entry.path.includes('/');
-          let orgYear: number | null = null;
-          let orgCategory = '';
           let storedPath: string | null = null;
 
           if (isOrganized) {
             const parts = entry.path.split('/');
             const yearNum = parseInt(parts[0], 10);
             if (!isNaN(yearNum) && yearNum >= 1900 && yearNum <= 2100) {
-              orgYear = yearNum;
-              orgCategory = parts[1] || '';
               storedPath = entry.path;
             }
           }
@@ -95,11 +91,7 @@ export async function scanAndImport(
             fileHash: hash,
             dropboxContentHash: entry.hash,
             extractedText,
-            summary: '', audience: '', urgency: 'medium', taxRelevant: false,
-            category: orgCategory,
-            year: orgYear,
-            month: null, dateFrom: null, dateTo: null, suggestedFilename: null,
-            tags: [], confidence: 0, status: 'pending', error: null,
+            status: 'imported',
             createdAt: now, updatedAt: now, syncedAt: null,
           });
           return true;
@@ -186,11 +178,7 @@ export async function scanAndImportRoot(
             fileHash: hash,
             dropboxContentHash: entry.hash,
             extractedText,
-            summary: '', audience: '', urgency: 'medium', taxRelevant: false,
-            category: '',
-            year: null,
-            month: null, dateFrom: null, dateTo: null, suggestedFilename: null,
-            tags: [], confidence: 0, status: 'pending', error: null,
+            status: 'imported',
             createdAt: now, updatedAt: now, syncedAt: null,
           });
 

@@ -7,6 +7,7 @@ import {
 } from '../db/document-store.ts';
 import { analyzeDocument, improveText } from '../ai/analyzer.ts';
 import type { AnalysisResult } from '../ai/types.ts';
+import type { Document } from '../domain/model/document.ts';
 import { db } from '../db/schema.ts';
 import { v4 as uuid } from 'uuid';
 import { getSettings } from '../db/config-store.ts';
@@ -22,6 +23,20 @@ function dateFromResult(r: AnalysisResult): string {
   }
   if (r.year) return `${r.year}-01-01`;
   return '';
+}
+
+function documentText(doc: Document): string {
+  switch (doc.status) {
+    case 'pending':
+      return '';
+    case 'imported':
+      return doc.extractedText;
+    case 'converted':
+    case 'analyzed':
+      return doc.markdown;
+    case 'error':
+      return doc.markdown ?? doc.extractedText;
+  }
 }
 
 export type QueueCallback = (progress: {
@@ -52,17 +67,16 @@ export async function processQueue(
     }
 
     await updateAnalysisJob(job.id, { status: 'running', startedAt: Temporal.Now.instant() });
-    await updateDocument(doc.id, { status: 'analyzing' });
     onProgress?.({ docId: doc.id, status: 'analyzing', done, total });
 
     try {
-      let text = doc.extractedText || '[No extractable text]';
+      let text = documentText(doc);
       if (text && text !== '[No extractable text]') {
         try {
           const improved = await improveText(text);
           if (improved) {
             text = improved;
-            await updateDocument(doc.id, { extractedText: text });
+            await updateDocument(doc.id, { markdown: text, status: 'converted' });
           }
         } catch {
           // keep original text
@@ -88,10 +102,10 @@ export async function processQueue(
         year: result.year,
         month: result.month,
         suggestedFilename: result.suggestedFilename,
-        dateFrom: result.dateFrom,
-        dateTo: result.dateTo,
+        dateFrom: result.dateFrom?.toString() ?? null,
+        dateTo: result.dateTo?.toString() ?? null,
         tags: result.tags,
-        confidence: 0.8,
+        confidence: result.confidence,
         status: 'analyzed',
         error: null,
       });
@@ -151,7 +165,10 @@ export async function processQueue(
       done++;
       onProgress?.({ docId: doc.id, status: 'analyzed', done, total });
     } catch (err: any) {
-      await updateDocument(doc.id, { status: 'error', error: err.message });
+      await updateDocument(doc.id, {
+        status: 'error',
+        error: JSON.stringify({ message: err.message, phase: 'analyzed' }),
+      });
       await updateAnalysisJob(job.id, {
         status: 'failed',
         error: err.message,

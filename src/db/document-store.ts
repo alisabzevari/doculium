@@ -42,8 +42,8 @@ async function tursoDelete(table: string, id: string): Promise<void> {
 async function upsertDocumentOnTurso(doc: DocumentRow): Promise<void> {
   const tags = JSON.stringify(doc.tags || []);
   await tursoInsert(
-    `INSERT OR REPLACE INTO documents (id, originalName, originalPath, storedPath, fileType, fileSize, fileHash, extractedText, summary, audience, urgency, taxRelevant, category, year, month, dateFrom, dateTo, suggestedFilename, tags, confidence, status, error, createdAt, updatedAt, syncedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [doc.id, doc.originalName, doc.originalPath, doc.storedPath, doc.fileType, doc.fileSize, doc.fileHash, doc.extractedText, doc.summary, doc.audience, doc.urgency, doc.taxRelevant ? 1 : 0, doc.category, doc.year, doc.month, doc.dateFrom, doc.dateTo, doc.suggestedFilename, tags, doc.confidence, doc.status, doc.error, doc.createdAt, doc.updatedAt, doc.syncedAt],
+    `INSERT OR REPLACE INTO documents (id, originalName, originalPath, storedPath, fileType, fileSize, fileHash, extractedText, markdown, summary, audience, urgency, taxRelevant, category, year, month, dateFrom, dateTo, suggestedFilename, tags, confidence, status, error, createdAt, updatedAt, syncedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [doc.id, doc.originalName, doc.originalPath, doc.storedPath, doc.fileType, doc.fileSize, doc.fileHash, doc.extractedText, doc.markdown, doc.summary, doc.audience, doc.urgency, doc.taxRelevant ? 1 : 0, doc.category, doc.year, doc.month, doc.dateFrom, doc.dateTo, doc.suggestedFilename, tags, doc.confidence, doc.status, doc.error, doc.createdAt, doc.updatedAt, doc.syncedAt],
   );
 }
 
@@ -78,19 +78,18 @@ export async function addDocument(doc: Document): Promise<DocumentId> {
 
 export async function updateDocument(
   id: DocumentId,
-  changes: Partial<Document>,
+  changes: Partial<DocumentRow>,
 ): Promise<void> {
   requireOnline();
   const existing = await db.documents.get(id);
   if (!existing) return;
-  const merged: Document = {
-    ...documentFromRow(existing),
+  const merged: DocumentRow = {
+    ...existing,
     ...changes,
-    updatedAt: Temporal.Now.instant(),
+    updatedAt: Temporal.Now.instant().toString(),
   };
-  const row = documentToRow(merged);
-  await upsertDocumentOnTurso(row);
-  await db.documents.put(row);
+  await upsertDocumentOnTurso(merged);
+  await db.documents.put(merged);
 }
 
 export async function getDocument(id: DocumentId): Promise<Document | undefined> {
@@ -283,23 +282,27 @@ export async function resetDocumentForAnalysis(id: DocumentId): Promise<void> {
   requireOnline();
   const existing = await db.documents.get(id);
   if (!existing) return;
-  const now = Temporal.Now.instant();
-  const merged: Document = {
-    ...documentFromRow(existing),
+  const now = Temporal.Now.instant().toString();
+  const status: DocumentRow['status'] = existing.markdown
+    ? 'converted'
+    : existing.extractedText
+      ? 'imported'
+      : 'pending';
+  const merged: DocumentRow = {
+    ...existing,
     summary: '', audience: '', urgency: 'medium', taxRelevant: false,
     category: '', year: null, month: null, dateFrom: null, dateTo: null,
-    suggestedFilename: null, tags: [], confidence: 0, status: 'pending',
+    suggestedFilename: null, tags: [], confidence: 0, status,
     error: null, updatedAt: now,
   };
-  const row = documentToRow(merged);
-  await upsertDocumentOnTurso(row);
+  await upsertDocumentOnTurso(merged);
   const relatedItems = await db.actionItems.where('documentId').equals(id).toArray();
   const relatedJobs = await db.analysisJobs.where('documentId').equals(id).toArray();
   for (const item of relatedItems) await tursoDelete('action_items', item.id);
   for (const job of relatedJobs) await tursoDelete('analysis_jobs', job.id);
   await db.actionItems.where('documentId').equals(id).delete();
   await db.analysisJobs.where('documentId').equals(id).delete();
-  await db.documents.put(row);
+  await db.documents.put(merged);
 }
 
 export async function addAnalysisJob(job: AnalysisJob): Promise<AnalysisJobId> {

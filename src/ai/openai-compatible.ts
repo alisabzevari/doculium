@@ -145,6 +145,7 @@ export class OpenAICompatibleProvider implements AIProvider {
       dateFrom: parseDateValue(parsed.dateFrom),
       dateTo: parseDateValue(parsed.dateTo),
       tags: Array.isArray(parsed.tags) ? parsed.tags.map(String) : [],
+      confidence: typeof parsed.confidence === 'number' ? parsed.confidence : 1,
     };
   }
 

@@ -1,17 +1,6 @@
-export interface AnalysisResult {
-  summary: string;
-  audience: string;
-  urgency: 'low' | 'medium' | 'high' | 'critical';
-  actionItems: string[];
-  taxRelevant: boolean;
-  category: string;
-  year: number;
-  month: number | null;
-  suggestedFilename: string;
-  dateFrom: Temporal.PlainDate | null;
-  dateTo: Temporal.PlainDate | null;
-  tags: string[];
-}
+import type { AnalysisResult } from '../domain/model/analysis-result.ts';
+
+export type { AnalysisResult } from '../domain/model/analysis-result.ts';
 
 export interface AIProviderConfig {
   type: 'openai-compatible' | 'local';

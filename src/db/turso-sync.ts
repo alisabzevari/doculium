@@ -63,7 +63,7 @@ async function ensureTables() {
     CREATE TABLE IF NOT EXISTS documents (
       id TEXT PRIMARY KEY, originalName TEXT, originalPath TEXT,
       storedPath TEXT, fileType TEXT, fileSize INTEGER, fileHash TEXT,
-      extractedText TEXT, summary TEXT, audience TEXT, urgency TEXT,
+      extractedText TEXT, markdown TEXT, summary TEXT, audience TEXT, urgency TEXT,
       taxRelevant INTEGER, category TEXT, year INTEGER, month INTEGER,
       dateFrom TEXT, dateTo TEXT, suggestedFilename TEXT, tags TEXT,
       confidence REAL, status TEXT, error TEXT, createdAt TEXT,
@@ -112,6 +112,7 @@ async function ensureTables() {
   // migrate existing tables that may lack newer columns
   for (const stmt of [
     `ALTER TABLE documents ADD COLUMN extractedText TEXT`,
+    `ALTER TABLE documents ADD COLUMN markdown TEXT`,
     `ALTER TABLE action_items ADD COLUMN updatedAt TEXT`,
     `ALTER TABLE categories ADD COLUMN updatedAt TEXT`,
     `ALTER TABLE analysis_jobs ADD COLUMN updatedAt TEXT`,
@@ -184,12 +185,12 @@ export async function syncDocuments(
         return {
           sql: `INSERT OR REPLACE INTO documents
             (id, originalName, originalPath, storedPath, fileType, fileSize, fileHash,
-             extractedText, summary, audience, urgency, taxRelevant, category, year,
+             extractedText, markdown, summary, audience, urgency, taxRelevant, category, year,
              month, dateFrom, dateTo, suggestedFilename, tags, confidence,
              status, error, createdAt, updatedAt, syncedAt)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           args: [doc.id, doc.originalName, doc.originalPath, doc.storedPath,
-            doc.fileType, doc.fileSize, doc.fileHash, doc.extractedText,
+            doc.fileType, doc.fileSize, doc.fileHash, doc.extractedText, doc.markdown,
             doc.summary, doc.audience, doc.urgency, doc.taxRelevant ? 1 : 0,
             doc.category, doc.year, doc.month, doc.dateFrom, doc.dateTo,
             doc.suggestedFilename, tags, doc.confidence, doc.status, doc.error,
@@ -270,14 +271,14 @@ export async function syncDocuments(
     await recoverTable(db.documents, 'documents',
       `INSERT OR REPLACE INTO documents
         (id, originalName, originalPath, storedPath, fileType, fileSize, fileHash,
-         extractedText, summary, audience, urgency, taxRelevant, category, year,
+         extractedText, markdown, summary, audience, urgency, taxRelevant, category, year,
          month, dateFrom, dateTo, suggestedFilename, tags, confidence,
          status, error, createdAt, updatedAt, syncedAt)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       (doc: DocumentRow): any[] => {
         const tags = JSON.stringify(doc.tags);
         return [doc.id, doc.originalName, doc.originalPath, doc.storedPath,
-          doc.fileType, doc.fileSize, doc.fileHash, doc.extractedText,
+          doc.fileType, doc.fileSize, doc.fileHash, doc.extractedText, doc.markdown,
           doc.summary, doc.audience, doc.urgency, doc.taxRelevant ? 1 : 0,
           doc.category, doc.year, doc.month, doc.dateFrom, doc.dateTo,
           doc.suggestedFilename, tags, doc.confidence, doc.status, doc.error,
@@ -355,6 +356,7 @@ export async function syncDocuments(
           fileSize: (row.fileSize as number) || 0,
           fileHash: row.fileHash as string || '',
           extractedText: (row.extractedText as string) || '',
+          markdown: (row.markdown as string | null) || null,
           summary: row.summary as string || '',
           audience: row.audience as string || '',
           urgency: (row.urgency as DocumentRow['urgency']) || 'medium',
@@ -506,6 +508,7 @@ export async function autoPullAll(): Promise<void> {
           fileSize: (row.fileSize as number) || 0,
           fileHash: row.fileHash as string || '',
           extractedText: (row.extractedText as string) || '',
+          markdown: (row.markdown as string | null) || null,
           summary: row.summary as string || '',
           audience: row.audience as string || '',
           urgency: (row.urgency as DocumentRow['urgency']) || 'medium',
@@ -639,6 +642,7 @@ export async function incrementalPull(): Promise<void> {
           fileSize: (row.fileSize as number) || 0,
           fileHash: row.fileHash as string || '',
           extractedText: (row.extractedText as string) || '',
+          markdown: (row.markdown as string | null) || null,
           summary: row.summary as string || '',
           audience: row.audience as string || '',
           urgency: (row.urgency as DocumentRow['urgency']) || 'medium',

@@ -1,11 +1,11 @@
-import type { Urgency } from './common.ts';
 import type { BrandedId } from './id.ts';
+import type { Markdown } from './markdown.ts';
+import type { AnalysisResult } from './analysis-result.ts';
+import type { AnalysisError } from './analysis-error.ts';
 
 export type DocumentId = BrandedId<'Document'>;
 
-export type DocumentStatus = 'pending' | 'analyzing' | 'analyzed' | 'error';
-
-export interface Document {
+interface DocumentMetadata {
   id: DocumentId;
   originalName: string;
   originalPath: string;
@@ -13,23 +13,27 @@ export interface Document {
   fileType: string;
   fileSize: number;
   fileHash: string;
-  extractedText: string;
-  summary: string;
-  audience: string;
-  urgency: Urgency;
-  taxRelevant: boolean;
-  category: string;
-  year: number | null;
-  month: number | null;
-  dateFrom: Temporal.PlainDate | null;
-  dateTo: Temporal.PlainDate | null;
-  suggestedFilename: string | null;
-  tags: string[];
-  confidence: number;
-  status: DocumentStatus;
-  error: string | null;
   createdAt: Temporal.Instant;
   updatedAt: Temporal.Instant;
   syncedAt: Temporal.Instant | null;
   dropboxContentHash?: string;
 }
+
+export type Document =
+  | (DocumentMetadata & { status: 'pending' })
+  | (DocumentMetadata & { status: 'imported'; extractedText: string })
+  | (DocumentMetadata & { status: 'converted'; extractedText: string; markdown: Markdown })
+  | (DocumentMetadata & {
+      status: 'analyzed';
+      extractedText: string;
+      markdown: Markdown;
+      result: AnalysisResult;
+    })
+  | (DocumentMetadata & {
+      status: 'error';
+      extractedText: string;
+      markdown: Markdown | null;
+      error: AnalysisError;
+    });
+
+export type DocumentStatus = Document['status'];
