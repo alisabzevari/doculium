@@ -1,5 +1,4 @@
 export interface SharedConfig {
-  aiType: string;
   aiBaseUrl: string;
   aiApiKey: string;
   aiModel: string;

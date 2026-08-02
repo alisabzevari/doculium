@@ -295,7 +295,7 @@ export class DocumentDetail extends LitElement {
 
      ${this.activeTab === 'chat' ? html`
       <div class="bg-base-200">
-        <document-chat .extractedText=${displayText} .documentId=${d.id}></document-chat>
+        <document-chat .document=${d}></document-chat>
       </div>
      ` : ''}
      </div>

@@ -1,19 +1,46 @@
-import type { AIProvider, ChatMessage, ChatResult, ToolDefinition } from '../../ai/types.ts';
+import { generateText } from 'ai';
+import type { LanguageModel, ModelMessage, ToolSet } from 'ai';
 import type { Document } from '../model/document.ts';
+import { documentContentText } from './document-content.ts';
 
 export interface DocumentChatConfig {
-  provider: AIProvider;
-  prompt: string;
+  model: LanguageModel;
+  prompt?: string;
+}
+
+export interface ChatOptions {
+  tools?: ToolSet;
 }
 
 export class DocumentChat {
-  constructor(private config: DocumentChatConfig) {}
+  private readonly model: LanguageModel;
+  private readonly prompt: string;
 
-  async chat(
-    document: Document,
-    messages: ChatMessage[],
-    tools?: ToolDefinition[],
-  ): Promise<ChatResult> {
-    throw new Error('Not implemented');
+  constructor(config: DocumentChatConfig) {
+    this.model = config.model;
+    this.prompt = config.prompt?.trim() || '';
+  }
+
+  async chat(document: Document, messages: ModelMessage[], options?: ChatOptions) {
+    const content = documentContentText(document);
+    const system = `${this.prompt || 'You are a helpful assistant analyzing a document.'}
+
+Document content:
+${content || '[No extractable text available]'}`;
+
+    if (options?.tools) {
+      return generateText({
+        model: this.model,
+        system,
+        messages,
+        tools: options.tools,
+      });
+    }
+
+    return generateText({
+      model: this.model,
+      system,
+      messages,
+    });
   }
 }

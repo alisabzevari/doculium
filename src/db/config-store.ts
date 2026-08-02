@@ -4,7 +4,6 @@ import type { AppSettingsRecordId } from '../domain/model/app-settings.ts';
 import { getClient } from './turso-sync.ts';
 
 export interface AIProviderConfig {
-  type: 'openai-compatible' | 'local';
   baseUrl: string;
   apiKey: string;
   model: string;
@@ -78,7 +77,6 @@ function envDefaults(): Partial<AppSettings> {
   const env = import.meta.env as Record<string, string>;
   return {
     aiProvider: {
-      type: (env.VITE_DOCULIUM_AI_TYPE as any) || 'openai-compatible',
       baseUrl: env.VITE_DOCULIUM_BASE_URL || 'https://api.openai.com',
       apiKey: env.VITE_DOCULIUM_API_KEY || '',
       model: env.VITE_DOCULIUM_MODEL || 'gpt-4o',
@@ -99,7 +97,6 @@ function localStorageDefaults(): Partial<AppSettings> {
 
 const LOCAL_FALLBACKS: AppSettings = {
   aiProvider: {
-    type: 'openai-compatible',
     baseUrl: 'https://api.openai.com',
     apiKey: '',
     model: 'gpt-4o',

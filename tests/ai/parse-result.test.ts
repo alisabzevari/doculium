@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseDateValue } from '../../src/ai/parse-result.ts';
+import { parseDateValue } from '../../src/utils/parse-date.ts';
 
 describe('parseDateValue', () => {
   it('parses an ISO date string', () => {

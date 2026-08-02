@@ -1,14 +1,37 @@
-import type { AIProvider, AIProviderConfig } from './types.ts';
-import { OpenAICompatibleProvider } from './openai-compatible.ts';
-import { LocalProvider } from './local.ts';
+import { createOpenAI } from '@ai-sdk/openai';
+import type { LanguageModel } from 'ai';
+import { getSettings } from '../db/config-store.ts';
 
-export function createProvider(config: AIProviderConfig): AIProvider {
-  switch (config.type) {
-    case 'openai-compatible':
-      return new OpenAICompatibleProvider(config);
-    case 'local':
-      return new LocalProvider();
-    default:
-      return new OpenAICompatibleProvider(config);
+let cachedKey = '';
+let cachedModel: LanguageModel | null = null;
+
+export async function getModel(): Promise<LanguageModel> {
+  const { aiProvider } = await getSettings();
+  const key = `${aiProvider.baseUrl}\u0000${aiProvider.apiKey}\u0000${aiProvider.model}`;
+  if (cachedModel && cachedKey === key) return cachedModel;
+
+  const provider = createOpenAI({
+    apiKey: aiProvider.apiKey || undefined,
+    baseURL: aiProvider.baseUrl,
+  });
+  cachedModel = provider.chat(aiProvider.model);
+  cachedKey = key;
+  return cachedModel;
+}
+
+export function resetModel(): void {
+  cachedKey = '';
+  cachedModel = null;
+}
+
+export async function testAIConnection(): Promise<boolean> {
+  try {
+    const { aiProvider } = await getSettings();
+    const response = await fetch(`${aiProvider.baseUrl.replace(/\/$/, '')}/v1/models`, {
+      headers: aiProvider.apiKey ? { Authorization: `Bearer ${aiProvider.apiKey}` } : undefined,
+    });
+    return response.ok;
+  } catch {
+    return false;
   }
 }

@@ -14,14 +14,14 @@ Doculium is an AI-powered document management PWA. Users import documents (PDF, 
 | CSS       | Tailwind CSS 4 + DaisyUI 5                          |
 | Client DB | Dexie.js 4 (IndexedDB)                              |
 | Cloud DB  | Turso / libSQL (`@libsql/client`)                   |
-| AI API    | OpenAI-compatible REST + WebLLM (`@mlc-ai/web-llm`) |
+| AI API    | Vercel AI SDK (`ai`, `@ai-sdk/openai`, `zod`)      |
 | PDF       | pdfjs-dist 5                                        |
 | PWA       | vite-plugin-pwa + Workbox                           |
 | Routing   | `@lit-labs/router` 0.1                              |
 | Icons     | lucide                                              |
 | Runtime   | Node.js 24.7 (see `.tool-versions`)                 |
 
-**No testing, linting, or formatting tools are configured.**
+**No linting or formatting tools are configured. Unit tests use Vitest (`npm test`).**
 
 ## Project Structure
 
@@ -30,7 +30,7 @@ src/
 ├── main.ts                 # App entry: imports components, handles shared config
 ├── app-shell.ts            # Root component: sidebar, router, PWA banner
 ├── sw.ts                   # Service Worker (Workbox injectManifest)
-├── ai/                     # AI layer: types, provider factory, OpenAI/WebLLM impls, analyzer
+├── ai/                     # AI layer: provider factory (LanguageModel from settings), connection test
 ├── components/             # Reusable Lit components (Light DOM, no Shadow)
 ├── pages/                  # Route-level page components
 │   ├── dashboard-page.ts
@@ -58,19 +58,18 @@ src/
 ## Running the Project
 
 ```bash
-npm run dev                  # Vite dev server with COOP/COEP headers
+npm run dev                  # Vite dev server
 npm run build                # tsc + vite build
 npm run preview              # vite preview
 ```
 
-- Dev server requires COOP/COEP headers (SharedArrayBuffer for WebLLM)
 - PDF.js cmaps/fonts served from `/pdfjs-cmaps/` and `/pdfjs-stdfonts/`
-- pdfjs-dist and @mlc-ai/web-llm are split into separate Vite chunks
+- pdfjs-dist is split into a separate Vite chunk
 - `.env` has defaults for AI provider, Turso, theme (checked into repo — contains real creds)
 
 ## Architecture Notes
 
-- **Provider pattern** — AI (`AIProvider`) and Storage (`StorageProvider`) use factory/registry pattern
+- **AI transport** — `ai/getModel()` builds an OpenAI-compatible Vercel `LanguageModel` from settings; the three domain classes (`Converter`, `Analyzer`, `DocumentChat` in `domain/ai/`) each take a `LanguageModel` and own prompt-building + output parsing
 - **Analysis queue** — sequential processing via `analysisJobs` Dexie table → improve text → AI analysis → optional file organization (`{year}/{category}/{filename}`)
 - **Turbo sync** — bidirectional, "last writer wins" on `updatedAt`, with recovery phase for missing records
 - **Dexie DB** — 6 tables: `documents`, `actionItems`, `categories`, `analysisJobs`, `chatMessages`, `pendingDeletions`

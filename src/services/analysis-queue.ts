@@ -5,13 +5,18 @@ import {
   updateDocument,
   addActionItem,
 } from '../db/document-store.ts';
-import { analyzeDocument, improveText } from '../ai/analyzer.ts';
-import type { AnalysisResult } from '../ai/types.ts';
+import { getModel } from '../ai/provider.ts';
+import type { AnalysisResult } from '../domain/model/analysis-result.ts';
 import type { Document } from '../domain/model/document.ts';
+import type { Markdown } from '../domain/model/markdown.ts';
+import { documentContentText } from '../domain/ai/document-content.ts';
+import { Converter } from '../domain/ai/converter.ts';
+import { Analyzer } from '../domain/ai/analyzer.ts';
 import { db } from '../db/schema.ts';
 import { v4 as uuid } from 'uuid';
 import { getSettings } from '../db/config-store.ts';
 import { getStorageProvider } from './storage/registry.ts';
+import { categoryFromRow } from '../db/mappers.ts';
 import { brandId } from '../domain/model/id.ts';
 import type { ActionItemId } from '../domain/model/action-item.ts';
 
@@ -23,20 +28,6 @@ function dateFromResult(r: AnalysisResult): string {
   }
   if (r.year) return `${r.year}-01-01`;
   return '';
-}
-
-function documentText(doc: Document): string {
-  switch (doc.status) {
-    case 'pending':
-      return '';
-    case 'imported':
-      return doc.extractedText;
-    case 'converted':
-    case 'analyzed':
-      return doc.markdown;
-    case 'error':
-      return doc.markdown ?? doc.extractedText;
-  }
 }
 
 export type QueueCallback = (progress: {
@@ -70,10 +61,14 @@ export async function processQueue(
     onProgress?.({ docId: doc.id, status: 'analyzing', done, total });
 
     try {
-      let text = documentText(doc);
+      const settings = await getSettings();
+      const model = await getModel();
+
+      let text = documentContentText(doc);
       if (text && text !== '[No extractable text]') {
         try {
-          const improved = await improveText(text);
+          const converter = new Converter({ model, prompt: settings.improvePrompt });
+          const improved = await converter.convertToMarkdown(text);
           if (improved) {
             text = improved;
             await updateDocument(doc.id, { markdown: text, status: 'converted' });
@@ -83,13 +78,10 @@ export async function processQueue(
         }
       }
 
-      const settings = await getSettings();
-      const allCategories = await db.categories.toArray();
+      const allCategories = (await db.categories.toArray()).map(categoryFromRow);
       const validCategoryNames = allCategories.map(c => c.name);
-      const result = await analyzeDocument(text, {
-        prompt: settings.analysisPrompt,
-        validCategories: validCategoryNames,
-      });
+      const analyzer = new Analyzer({ model, prompt: settings.analysisPrompt });
+      const result = await analyzer.analyze(text as Markdown, allCategories);
 
       const category = validCategoryNames.includes(result.category) ? result.category : 'Misc';
 
@@ -127,7 +119,7 @@ export async function processQueue(
 
       await updateAnalysisJob(job.id, {
         status: 'completed',
-        provider: settings.aiProvider.type,
+        provider: settings.aiProvider.baseUrl,
         model: settings.aiProvider.model,
         completedAt: Temporal.Now.instant(),
       });

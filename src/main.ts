@@ -27,7 +27,6 @@ async function handleSharedConfig() {
 
   const settings = await getSettings();
   settings.aiProvider = {
-    type: config.aiType as any,
     baseUrl: config.aiBaseUrl,
     apiKey: config.aiApiKey,
     model: config.aiModel,
