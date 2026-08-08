@@ -1,4 +1,4 @@
-import { getRepositories } from './runtime.ts';
+import { getRepositories } from './repositories.ts';
 import { brandId } from '../domain/model/id.ts';
 import type { AppSettingsRecordId } from '../domain/model/app-settings.ts';
 import type { Category, CategoryId } from '../domain/model/category.ts';

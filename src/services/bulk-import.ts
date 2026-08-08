@@ -1,5 +1,5 @@
 import { extractTextFromPDF } from '../utils/pdf-parser.ts';
-import { getRepositories } from '../db/runtime.ts';
+import { getRepositories } from '../db/repositories.ts';
 import { v4 as uuid } from 'uuid';
 import { brandId } from '../domain/model/id.ts';
 import type { DocumentId } from '../domain/model/document.ts';

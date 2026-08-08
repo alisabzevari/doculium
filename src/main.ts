@@ -13,19 +13,17 @@ import './components/confirm-dialog.ts';
 import './components/toast-notification.ts';
 import './components/document-chat.ts';
 import './components/icon-svg.ts';
-import { decodeShareConfig } from './utils/share-config.ts';
-import { saveSettings, getSettings, seedCategories } from './db/config-store.ts';
-import { initTurso } from './db/turso-sync.ts';
+import { runtime } from './domain/runtime.ts';
 
 async function handleSharedConfig() {
   const params = new URLSearchParams(window.location.search);
   const encoded = params.get('config');
   if (!encoded) return;
 
-  const config = decodeShareConfig(encoded);
+  const config = runtime.util.decodeShareConfig(encoded);
   if (!config) return;
 
-  const settings = await getSettings();
+  const settings = await runtime.db.getSettings();
   settings.aiProvider = {
     baseUrl: config.aiBaseUrl,
     apiKey: config.aiApiKey,
@@ -34,7 +32,7 @@ async function handleSharedConfig() {
   settings.tursoUrl = config.tursoUrl;
   settings.tursoToken = config.tursoToken;
 
-  await saveSettings(settings);
+  await runtime.db.saveSettings(settings);
 
   // clean URL
   const url = new URL(window.location.href);
@@ -43,11 +41,11 @@ async function handleSharedConfig() {
 }
 
 async function initCloud() {
-  const settings = await getSettings();
+  const settings = await runtime.db.getSettings();
   if (settings.tursoUrl && settings.tursoToken) {
-    const ok = await initTurso(settings.tursoUrl, settings.tursoToken);
+    const ok = await runtime.db.initTurso(settings.tursoUrl, settings.tursoToken);
     if (ok) {
-      await seedCategories();
+      await runtime.db.seedCategories();
     }
   }
 }

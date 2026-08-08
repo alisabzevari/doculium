@@ -1,12 +1,8 @@
 import { LitElement, html } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
-import { getRepositories } from '../db/runtime.ts';
+import { runtime } from '../domain/runtime.ts';
+import type { DocumentId } from '../domain/runtime.ts';
 import { v4 as uuid } from 'uuid';
-import { brandId } from '../domain/model/id.ts';
-import type { DocumentId } from '../domain/model/document.ts';
-import { getStorageProvider } from '../services/storage/registry.ts';
-import { computeFileHash, readFileAsText } from '../services/storage/utils.ts';
-import { extractTextFromPDF } from '../utils/pdf-parser.ts';
 
 @customElement('share-page')
 export class SharePage extends LitElement {
@@ -43,9 +39,9 @@ export class SharePage extends LitElement {
         : 'shared-document.pdf';
 
       const file = new File([blob], fileName, { type: blob.type || 'application/pdf' });
-      const hash = await computeFileHash(file);
+      const hash = await runtime.storage.computeFileHash(file);
 
-      const repos = getRepositories();
+      const repos = runtime.db.getRepositories();
       const existing = await repos.documents.findDocumentByHash(hash);
       if (existing) {
         await cache.delete(shareId);
@@ -59,14 +55,14 @@ export class SharePage extends LitElement {
 
       let extractedText = '';
       if (file.type === 'application/pdf' || fileName.toLowerCase().endsWith('.pdf')) {
-        try { extractedText = await extractTextFromPDF(file); } catch { extractedText = '[PDF text extraction failed]'; }
+        try { extractedText = await runtime.util.extractTextFromPDF(file); } catch { extractedText = '[PDF text extraction failed]'; }
       } else {
-        try { extractedText = await readFileAsText(file); } catch { extractedText = ''; }
+        try { extractedText = await runtime.storage.readFileAsText(file); } catch { extractedText = ''; }
       }
 
       const now = Temporal.Now.instant();
       await repos.documents.addDocument({
-        id: brandId<DocumentId>(uuid()),
+        id: runtime.util.brandId<DocumentId>(uuid()),
         originalName: fileName,
         originalPath: fileName,
         storedPath: null,
@@ -82,7 +78,7 @@ export class SharePage extends LitElement {
 
       const doc = await repos.documents.findDocumentByHash(hash);
       if (doc) {
-        const provider = await getStorageProvider();
+        const provider = await runtime.storage.getStorageProvider();
         if (await provider.isReady()) {
           try {
             const storedPath = await provider.writeFile(fileName, blob);

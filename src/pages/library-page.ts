@@ -1,10 +1,7 @@
 import { LitElement, html } from 'lit';
 import { customElement, state, query } from 'lit/decorators.js';
-import { getRepositories } from '../db/runtime.ts';
-import { processQueue } from '../services/analysis-queue.ts';
-import type { Document, DocumentId } from '../domain/model/document.ts';
-import type { AnalysisJobId } from '../domain/model/analysis-job.ts';
-import { brandId } from '../domain/model/id.ts';
+import { runtime } from '../domain/runtime.ts';
+import type { Document, DocumentId, AnalysisJobId } from '../domain/runtime.ts';
 import type { ConfirmDialog } from '../components/confirm-dialog.ts';
 import { v4 as uuid } from 'uuid';
 
@@ -69,7 +66,7 @@ export class LibraryPage extends LitElement {
 
   private async _loadMeta() {
     try {
-      const repos = getRepositories();
+      const repos = runtime.db.getRepositories();
       const [yearCounts, catNames, stats] = await Promise.all([
         repos.documents.getYearCounts(),
         repos.documents.getCategoryNames(),
@@ -102,7 +99,7 @@ export class LibraryPage extends LitElement {
   }
 
   private async _loadPage() {
-    const repos = getRepositories();
+    const repos = runtime.db.getRepositories();
     let collection: Document[];
     const yearFilter = this.selectedYear === -1 ? null : this.selectedYear || null;
 
@@ -134,7 +131,7 @@ export class LibraryPage extends LitElement {
 
   private async _computeCatCounts() {
     const yearFilter = this.selectedYear === -1 ? null : this.selectedYear || null;
-    this.catCounts = await getRepositories().documents.getCategoryCountsForYear(yearFilter);
+    this.catCounts = await runtime.db.getRepositories().documents.getCategoryCountsForYear(yearFilter);
   }
 
   private async _refresh() {
@@ -150,7 +147,7 @@ export class LibraryPage extends LitElement {
   }
 
   async analyzePending() {
-    const repos = getRepositories();
+    const repos = runtime.db.getRepositories();
     const pending = await repos.documents.getDocumentsByStatus(["pending", "error", "analyzed"]);
     if (pending.length === 0) return;
     this.analyzing = true;
@@ -160,7 +157,7 @@ export class LibraryPage extends LitElement {
         await repos.documents.resetDocumentForAnalysis(doc.id);
       }
       await repos.analysisJobs.addAnalysisJob({
-        id: brandId<AnalysisJobId>(uuid()),
+        id: runtime.util.brandId<AnalysisJobId>(uuid()),
         documentId: doc.id,
         status: 'queued',
         provider: '',
@@ -175,7 +172,7 @@ export class LibraryPage extends LitElement {
       });
     }
     try {
-      await processQueue(pending.map(d => d.id), () => {
+      await runtime.services.processQueue(pending.map(d => d.id), () => {
         this.requestUpdate();
       });
     } catch {}
@@ -186,7 +183,7 @@ export class LibraryPage extends LitElement {
   private async _deleteAll() {
     const ok = await this.confirmDialog.confirm(`Delete all ${this.totalDocCount} documents? This cannot be undone and will also remove all analysis data.`);
     if (!ok) return;
-    await getRepositories().documents.deleteAllDocuments();
+    await runtime.db.getRepositories().documents.deleteAllDocuments();
     this.selectedYear = 0;
     await this._refresh();
   }
@@ -221,10 +218,10 @@ export class LibraryPage extends LitElement {
   }
 
   private async _analyzeSelected() {
-    const repos = getRepositories();
+    const repos = runtime.db.getRepositories();
     const ids = Array.from(this.selectedIds);
     if (ids.length === 0) return;
-    const docs = (await Promise.all(ids.map(id => repos.documents.getDocument(brandId<DocumentId>(id))))).filter((d): d is Document =>
+    const docs = (await Promise.all(ids.map(id => repos.documents.getDocument(runtime.util.brandId<DocumentId>(id))))).filter((d): d is Document =>
       d !== undefined && (d.status === 'pending' || d.status === 'error' || d.status === 'analyzed')
     );
     if (docs.length === 0) return;
@@ -235,7 +232,7 @@ export class LibraryPage extends LitElement {
         await repos.documents.resetDocumentForAnalysis(doc.id);
       }
       await repos.analysisJobs.addAnalysisJob({
-        id: brandId<AnalysisJobId>(uuid()),
+        id: runtime.util.brandId<AnalysisJobId>(uuid()),
         documentId: doc.id,
         status: 'queued',
         provider: '',
@@ -250,7 +247,7 @@ export class LibraryPage extends LitElement {
       });
     }
     try {
-      await processQueue(docs.map(d => d.id), () => {
+      await runtime.services.processQueue(docs.map(d => d.id), () => {
         this.requestUpdate();
       });
     } catch {}

@@ -1,4 +1,4 @@
-import { getRepositories } from '../db/runtime.ts';
+import { getRepositories } from '../db/repositories.ts';
 import { getModel } from '../ai/provider.ts';
 import type { AnalysisResult } from '../domain/model/analysis-result.ts';
 import type { Markdown } from '../domain/model/markdown.ts';

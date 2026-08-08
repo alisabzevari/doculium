@@ -1,18 +1,10 @@
 import { LitElement, html } from 'lit';
 import { customElement, state, query } from 'lit/decorators.js';
-import { getSettings, saveSettings, seedCategories, type AppSettings } from '../db/config-store.ts';
-import { getRepositories } from '../db/runtime.ts';
-import { resetModel, testAIConnection } from '../ai/provider.ts';
-import { initTurso, getLastError, isTursoConnected } from '../db/turso-sync.ts';
-import type { Category, CategoryId } from '../domain/model/category.ts';
-import { brandId } from '../domain/model/id.ts';
+import { runtime } from '../domain/runtime.ts';
+import type { AppSettings, Category, CategoryId, StorageConfig } from '../domain/runtime.ts';
 import { v4 as uuid } from 'uuid';
 import { type ToastNotification } from '../components/toast-notification.ts';
 import QRCode from 'qrcode';
-import { buildShareUrl } from '../utils/share-config.ts';
-import { getStorageProvider, getStorageConfig, saveStorageConfig, resetStorageProvider, recreateStorageProvider } from '../services/storage/registry.ts';
-import type { StorageConfig } from '../services/storage/types.ts';
-import { DropboxStorageProvider } from '../services/storage/dropbox.ts';
 
 @customElement('settings-page')
 export class SettingsPage extends LitElement {
@@ -38,19 +30,19 @@ export class SettingsPage extends LitElement {
 
   async connectedCallback() {
     super.connectedCallback();
-    this.settings = await getSettings();
+    this.settings = await runtime.db.getSettings();
     document.documentElement.setAttribute('data-theme', this.settings.theme);
     try {
-      this.categories = await getRepositories().categories.getAllCategories();
+      this.categories = await runtime.db.getRepositories().categories.getAllCategories();
     } catch {
       this.categories = [];
     }
-    this.syncStatus = isTursoConnected() ? '✅ Cloud connected' : '';
+    this.syncStatus = runtime.db.isTursoConnected() ? '✅ Cloud connected' : '';
 
-    this.storageConfig = getStorageConfig();
+    this.storageConfig = runtime.storage.getStorageConfig();
     this.dropboxAppKeyInput = this.storageConfig.dropboxAppKey || '';
 
-    const provider = await getStorageProvider();
+    const provider = await runtime.storage.getStorageProvider();
     this.storageReady = await provider.isReady();
     if (this.storageConfig.type === 'local' && 'pickDirectory' in provider) {
       const localProvider = provider as any;
@@ -69,11 +61,11 @@ export class SettingsPage extends LitElement {
   private async _handleDropboxCallback(code: string) {
     this.dropboxConnecting = true;
     try {
-      const provider = await getStorageProvider();
+      const provider = await runtime.storage.getStorageProvider();
       const redirectUri = `${window.location.origin}${import.meta.env.BASE_URL}settings`;
-      const dropboxProvider = provider as DropboxStorageProvider;
+      const dropboxProvider = provider as InstanceType<typeof runtime.storage.DropboxStorageProvider>;
       await dropboxProvider.handleAuthRedirect(code, this.storageConfig.dropboxAppKey!, redirectUri);
-      this.storageConfig = getStorageConfig();
+      this.storageConfig = runtime.storage.getStorageConfig();
       this.folderName = this.storageConfig.dropboxAccountName || null;
       this.storageReady = true;
       this.dropboxConnecting = false;
@@ -92,14 +84,14 @@ export class SettingsPage extends LitElement {
 
   private async save() {
     if (!this.settings) return;
-    await saveSettings(this.settings);
-    resetModel();
-    const wasConnected = isTursoConnected();
-    const ok = await initTurso(this.settings.tursoUrl, this.settings.tursoToken);
+    await runtime.db.saveSettings(this.settings);
+    runtime.ai.resetModel();
+    const wasConnected = runtime.db.isTursoConnected();
+    const ok = await runtime.db.initTurso(this.settings.tursoUrl, this.settings.tursoToken);
     if (ok) {
-      await seedCategories();
-      await saveSettings(this.settings!);
-      this.categories = await getRepositories().categories.getAllCategories();
+      await runtime.db.seedCategories();
+      await runtime.db.saveSettings(this.settings!);
+      this.categories = await runtime.db.getRepositories().categories.getAllCategories();
       this.syncStatus = '✅ Cloud connected';
     } else if (wasConnected) {
       this.syncStatus = '❌ Cloud disconnected';
@@ -112,7 +104,7 @@ export class SettingsPage extends LitElement {
   private async testAI() {
     this.connectionStatus = 'Testing...';
     await this.save();
-    const ok = await testAIConnection();
+    const ok = await runtime.ai.testAIConnection();
     this.connectionStatus = ok ? '✅ Connection successful!' : '❌ Connection failed';
   }
 
@@ -120,27 +112,27 @@ export class SettingsPage extends LitElement {
     if (!this.settings) return;
     this.syncStatus = 'Connecting...';
     await this.save();
-    const ok = await initTurso(this.settings.tursoUrl, this.settings.tursoToken);
-    this.syncStatus = ok ? '✅ Turso connected' : `❌ ${getLastError()}`;
+    const ok = await runtime.db.initTurso(this.settings.tursoUrl, this.settings.tursoToken);
+    this.syncStatus = ok ? '✅ Turso connected' : `❌ ${runtime.db.getLastError()}`;
   }
 
   private async sync() {
     if (!this.settings) return;
     this.syncStatus = 'Syncing...';
     await this.save();
-    if (!isTursoConnected()) {
-      const ok = await initTurso(this.settings.tursoUrl, this.settings.tursoToken);
+    if (!runtime.db.isTursoConnected()) {
+      const ok = await runtime.db.initTurso(this.settings.tursoUrl, this.settings.tursoToken);
       if (!ok) {
-        this.syncStatus = `❌ ${getLastError()}`;
+        this.syncStatus = `❌ ${runtime.db.getLastError()}`;
         return;
       }
     }
     try {
-      await seedCategories();
-      this.categories = await getRepositories().categories.getAllCategories();
+      await runtime.db.seedCategories();
+      this.categories = await runtime.db.getRepositories().categories.getAllCategories();
       this.syncStatus = '✅ Cloud connected';
     } catch {
-      this.syncStatus = `❌ ${getLastError()}`;
+      this.syncStatus = `❌ ${runtime.db.getLastError()}`;
     }
   }
 
@@ -148,7 +140,7 @@ export class SettingsPage extends LitElement {
     const name = this.newCategoryName.trim();
     if (!name) return;
     const cat: Category = {
-      id: brandId<CategoryId>(uuid()),
+      id: runtime.util.brandId<CategoryId>(uuid()),
       name,
       icon: '📄',
       color: 'ghost',
@@ -157,25 +149,25 @@ export class SettingsPage extends LitElement {
       createdAt: Temporal.Now.instant(),
       updatedAt: Temporal.Now.instant(),
     };
-    await getRepositories().categories.addCategory(cat);
+    await runtime.db.getRepositories().categories.addCategory(cat);
     this.categories = [...this.categories, cat];
     this.newCategoryName = '';
   }
 
   private async removeCategory(id: CategoryId) {
-    await getRepositories().categories.deleteCategory(id);
+    await runtime.db.getRepositories().categories.deleteCategory(id);
     this.categories = this.categories.filter(c => c.id !== id);
   }
 
   private async _selectLocalFolder() {
-    saveStorageConfig({ ...this.storageConfig, type: 'local' });
-    resetStorageProvider();
-    const provider = await getStorageProvider() as any;
+    runtime.storage.saveStorageConfig({ ...this.storageConfig, type: 'local' });
+    runtime.storage.resetStorageProvider();
+    const provider = await runtime.storage.getStorageProvider() as any;
     if (provider.pickDirectory) {
       const result = await provider.pickDirectory();
       if (result) {
         this.folderName = result.name;
-        this.storageConfig = getStorageConfig();
+        this.storageConfig = runtime.storage.getStorageConfig();
         this.storageReady = true;
       }
     }
@@ -184,19 +176,19 @@ export class SettingsPage extends LitElement {
   private async _selectStorageType(e: Event) {
     const type = (e.target as HTMLSelectElement).value as 'local' | 'dropbox';
     this.storageConfig = { ...this.storageConfig, type };
-    saveStorageConfig(this.storageConfig);
-    resetStorageProvider();
+    runtime.storage.saveStorageConfig(this.storageConfig);
+    runtime.storage.resetStorageProvider();
     this.storageReady = false;
     this.dropboxError = '';
     if (type === 'local') {
-      const provider = await getStorageProvider() as any;
+      const provider = await runtime.storage.getStorageProvider() as any;
       if (provider.getDirectoryName) {
         this.folderName = provider.getDirectoryName();
       }
-      this.storageReady = await getStorageProvider().then(p => p.isReady());
+      this.storageReady = await runtime.storage.getStorageProvider().then(p => p.isReady());
     } else {
       this.folderName = this.storageConfig.dropboxAccountName || null;
-      this.storageReady = await getStorageProvider().then(p => p.isReady());
+      this.storageReady = await runtime.storage.getStorageProvider().then(p => p.isReady());
     }
   }
 
@@ -209,12 +201,12 @@ export class SettingsPage extends LitElement {
     this.dropboxError = '';
     this.dropboxConnecting = true;
 
-    saveStorageConfig({ ...this.storageConfig, dropboxAppKey: appKey });
-    this.storageConfig = getStorageConfig();
-    resetStorageProvider();
+    runtime.storage.saveStorageConfig({ ...this.storageConfig, dropboxAppKey: appKey });
+    this.storageConfig = runtime.storage.getStorageConfig();
+    runtime.storage.resetStorageProvider();
 
     try {
-      const provider = await getStorageProvider() as DropboxStorageProvider;
+      const provider = await runtime.storage.getStorageProvider() as InstanceType<typeof runtime.storage.DropboxStorageProvider>;
       const redirectUri = `${window.location.origin}${import.meta.env.BASE_URL}settings`;
       const authUrl = await provider.getAuthUrl(appKey, redirectUri);
       window.location.href = authUrl;
@@ -233,8 +225,8 @@ export class SettingsPage extends LitElement {
       dropboxAccountName: undefined,
       dropboxPath: undefined,
     };
-    saveStorageConfig(this.storageConfig);
-    resetStorageProvider();
+    runtime.storage.saveStorageConfig(this.storageConfig);
+    runtime.storage.resetStorageProvider();
     this.folderName = null;
     this.storageReady = false;
     this.toast?.show('Disconnected from Dropbox');
@@ -259,7 +251,7 @@ export class SettingsPage extends LitElement {
     this.folderBrowserLoading = true;
     this.folderBrowserPath = relPath;
     try {
-      const provider = await getStorageProvider() as DropboxStorageProvider;
+      const provider = await runtime.storage.getStorageProvider() as InstanceType<typeof runtime.storage.DropboxStorageProvider>;
       this.folderBrowserFolders = await provider.listFolders(relPath);
     } catch {
       this.folderBrowserFolders = [];
@@ -274,9 +266,9 @@ export class SettingsPage extends LitElement {
   private async _selectDropboxFolder() {
     const path = this.folderBrowserPath || '';
     this.storageConfig = { ...this.storageConfig, dropboxPath: path };
-    saveStorageConfig(this.storageConfig);
-    resetStorageProvider();
-    await getStorageProvider();
+    runtime.storage.saveStorageConfig(this.storageConfig);
+    runtime.storage.resetStorageProvider();
+    await runtime.storage.getStorageProvider();
     this.showFolderBrowser = false;
     this._updateFolderName();
     this.storageReady = true;
@@ -292,7 +284,7 @@ export class SettingsPage extends LitElement {
       tursoUrl: this.settings.tursoUrl,
       tursoToken: this.settings.tursoToken,
     };
-    const url = buildShareUrl(config);
+    const url = runtime.util.buildShareUrl(config);
     try {
       this.shareQrDataUrl = await QRCode.toDataURL(url, { width: 256, margin: 2 });
     } catch {
@@ -533,7 +525,7 @@ export class SettingsPage extends LitElement {
 
             <div class="flex items-center gap-2 mb-2">
               <span class="text-sm font-semibold">Cloud Sync</span>
-              ${isTursoConnected() ? html`
+              ${runtime.db.isTursoConnected() ? html`
                 <span class="badge badge-success badge-sm">Online</span>
               ` : html`
                 <span class="badge badge-ghost badge-sm">Offline</span>

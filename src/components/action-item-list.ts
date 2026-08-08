@@ -1,10 +1,8 @@
 import { LitElement, html } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
 import { repeat } from 'lit/directives/repeat.js';
-import { getRepositories } from '../db/runtime.ts';
-import type { ActionItem } from '../domain/model/action-item.ts';
-import type { ActionItemId } from '../domain/model/action-item.ts';
-import { brandId } from '../domain/model/id.ts';
+import { runtime } from '../domain/runtime.ts';
+import type { ActionItem, ActionItemId } from '../domain/runtime.ts';
 
 @customElement('action-item-list')
 export class ActionItemList extends LitElement {
@@ -17,7 +15,7 @@ export class ActionItemList extends LitElement {
     const checkbox = e.target as HTMLInputElement;
     const id = checkbox.dataset.id;
     if (id) {
-      await getRepositories().actionItems.markActionItemDone(brandId<ActionItemId>(id));
+      await runtime.db.getRepositories().actionItems.markActionItemDone(runtime.util.brandId<ActionItemId>(id));
       this.requestUpdate();
     }
   }

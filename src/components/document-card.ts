@@ -1,11 +1,7 @@
 import { LitElement, html } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
-import type { Document } from '../domain/model/document.ts';
-import type { AnalysisJobId } from '../domain/model/analysis-job.ts';
-import type { AnalysisResult } from '../domain/model/analysis-result.ts';
-import { brandId } from '../domain/model/id.ts';
-import { getRepositories } from '../db/runtime.ts';
-import { processQueue } from '../services/analysis-queue.ts';
+import { runtime } from '../domain/runtime.ts';
+import type { Document, AnalysisJobId, AnalysisResult } from '../domain/runtime.ts';
 import { v4 as uuid } from 'uuid';
 
 @customElement('document-card')
@@ -31,13 +27,13 @@ export class DocumentCard extends LitElement {
     e.stopPropagation();
     if (this.analyzing) return;
     this.analyzing = true;
-    const repos = getRepositories();
+    const repos = runtime.db.getRepositories();
     const now = Temporal.Now.instant();
     if (this.document.status === 'analyzed') {
       await repos.documents.resetDocumentForAnalysis(this.document.id);
     }
     await repos.analysisJobs.addAnalysisJob({
-      id: brandId<AnalysisJobId>(uuid()),
+      id: runtime.util.brandId<AnalysisJobId>(uuid()),
       documentId: this.document.id,
       status: 'queued',
       provider: '',
@@ -50,7 +46,7 @@ export class DocumentCard extends LitElement {
       createdAt: now,
       updatedAt: now,
     });
-    await processQueue([this.document.id], async (p) => {
+    await runtime.services.processQueue([this.document.id], async (p) => {
       const fresh = await repos.documents.getDocument(this.document.id);
       if (fresh) this.document = fresh;
       this.requestUpdate();
@@ -67,7 +63,7 @@ export class DocumentCard extends LitElement {
     super.connectedCallback();
     if (!DocumentCard._iconCache) {
       try {
-        const cats = await getRepositories().categories.getAllCategories();
+        const cats = await runtime.db.getRepositories().categories.getAllCategories();
         DocumentCard._iconCache = new Map(cats.map(c => [c.name, c.icon]));
       } catch {
         DocumentCard._iconCache = new Map();
