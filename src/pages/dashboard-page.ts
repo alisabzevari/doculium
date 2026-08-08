@@ -1,6 +1,6 @@
 import { LitElement, html } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
-import { getPendingActionItems, getStats, getRecentDocuments } from '../db/document-store.ts';
+import { getRepositories } from '../db/runtime.ts';
 import type { ActionItem } from '../domain/model/action-item.ts';
 import type { Document } from '../domain/model/document.ts';
 import { getStorageProvider, getStorageConfig } from '../services/storage/registry.ts';
@@ -26,11 +26,18 @@ export class DashboardPage extends LitElement {
   await this._refresh();
  }
 
- private async _refresh() {
-  this.stats = await getStats();
-  this.actionItems = await getPendingActionItems();
-  this.recentDocs = await getRecentDocuments(6);
- }
+  private async _refresh() {
+    try {
+      const repos = getRepositories();
+      this.stats = await repos.documents.getStats();
+      this.actionItems = await repos.actionItems.getPendingActionItems();
+      this.recentDocs = await repos.documents.getRecentDocuments(6);
+    } catch {
+      this.stats = { docs: 0, analyzed: 0, pending: 0, urgent: 0 };
+      this.actionItems = [];
+      this.recentDocs = [];
+    }
+  }
 
   async startScan() {
     const provider = await getStorageProvider();

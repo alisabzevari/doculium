@@ -2,7 +2,7 @@ import { LitElement, html } from 'lit';
 import { customElement, state, query } from 'lit/decorators.js';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import { marked } from 'marked';
-import { getDocument, getActionItemsByDocument, deleteDocument, addAnalysisJob, updateDocument, resetDocumentForAnalysis } from '../db/document-store.ts';
+import { getRepositories } from '../db/runtime.ts';
 import { processQueue } from '../services/analysis-queue.ts';
 import { getStorageProvider } from '../services/storage/registry.ts';
 import type { Document, DocumentId } from '../domain/model/document.ts';
@@ -38,34 +38,38 @@ export class DocumentDetail extends LitElement {
   }
  }
 
- async connectedCallback() {
-  super.connectedCallback();
-  const path = window.location.pathname;
-  const id = path.split('/library/')[1];
-  if (id) {
-   this.doc = await getDocument(brandId<DocumentId>(id)) ?? null;
-   if (this.doc) {
-    await this._loadActionItems();
-    const provider = await getStorageProvider();
-    this.noHandle = !(await provider.isReady());
-    if (!this.noHandle) {
-      await this._loadFile();
+  async connectedCallback() {
+   super.connectedCallback();
+   const path = window.location.pathname;
+   const id = path.split('/library/')[1];
+   if (id) {
+    try {
+      this.doc = await getRepositories().documents.getDocument(brandId<DocumentId>(id)) ?? null;
+    } catch {
+      this.doc = null;
+    }
+    if (this.doc) {
+     await this._loadActionItems();
+     const provider = await getStorageProvider();
+     this.noHandle = !(await provider.isReady());
+     if (!this.noHandle) {
+       await this._loadFile();
+     }
     }
    }
+   this.addEventListener('action-items-changed', this._loadActionItems);
   }
-  this.addEventListener('action-items-changed', this._loadActionItems);
- }
 
  disconnectedCallback() {
   super.disconnectedCallback();
   this.removeEventListener('action-items-changed', this._loadActionItems);
  }
 
- private async _loadActionItems() {
-  if (this.doc) {
-   this.actionItems = await getActionItemsByDocument(this.doc.id);
+  private async _loadActionItems() {
+   if (this.doc) {
+    this.actionItems = await getRepositories().actionItems.getActionItemsByDocument(this.doc.id);
+   }
   }
- }
 
    private async _loadFile() {
     if (!this.doc) return;
@@ -85,20 +89,21 @@ export class DocumentDetail extends LitElement {
       : this.doc.originalName;
     const ok = await this.confirmDialog.confirm(`Delete "${displayName}"? This cannot be undone.`);
     if (!ok) return;
-    await deleteDocument(this.doc.id);
+    await getRepositories().documents.deleteDocument(this.doc.id);
     window.dispatchEvent(new CustomEvent('navigate', { detail: { path: '/library' } }));
   }
 
   private async _analyze() {
     if (!this.doc || this.analyzing) return;
     this.analyzing = true;
+    const repos = getRepositories();
     const now = Temporal.Now.instant();
     if (this.doc.status === 'analyzed') {
-      await resetDocumentForAnalysis(this.doc.id);
+      await repos.documents.resetDocumentForAnalysis(this.doc.id);
     } else {
-      await updateDocument(this.doc.id, { error: null });
+      await repos.documents.updateDocument(this.doc.id, { error: null });
     }
-    await addAnalysisJob({
+    await repos.analysisJobs.addAnalysisJob({
       id: brandId<AnalysisJobId>(uuid()),
       documentId: this.doc.id,
       status: 'queued',
@@ -117,7 +122,7 @@ export class DocumentDetail extends LitElement {
         this.requestUpdate();
       });
     } catch {}
-    this.doc = (await getDocument(this.doc.id)) ?? null;
+    this.doc = (await repos.documents.getDocument(this.doc.id)) ?? null;
     this.analyzing = false;
     if (this.doc) {
       this._loadActionItems();

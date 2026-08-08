@@ -1,7 +1,7 @@
 import { LitElement, html } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { Router } from "@lit-labs/router";
-import { getStats } from "./db/document-store.ts";
+import { getRepositories } from "./db/runtime.ts";
 import { seedCategories, getSettings } from "./db/config-store.ts";
 import { registerSW } from "virtual:pwa-register";
 
@@ -59,8 +59,12 @@ export class AppShell extends LitElement {
   }
 
   private async _refreshUrgent() {
-    const stats = await getStats();
-    this.urgentCount = stats.urgent;
+    try {
+      const stats = await getRepositories().documents.getStats();
+      this.urgentCount = stats.urgent;
+    } catch {
+      this.urgentCount = 0;
+    }
   }
 
   private _navigate(path: string) {

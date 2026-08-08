@@ -222,6 +222,18 @@ describe('Repositories', () => {
       await expect(repos.documents.updateDocument(brandId<DocumentId>('nope'), { summary: 'x' })).resolves.toBeUndefined();
     });
 
+    it('updateDocument preserves a null year on legacy rows', async () => {
+      const client = createClient({ url: ':memory:' });
+      const local = createRepositories(client as unknown as TursoClient);
+      await local.migration.migrate();
+      await local.documents.addDocument(makeDocument());
+      const docId = brandId<DocumentId>('doc-1');
+      await client.execute("UPDATE documents SET year = NULL WHERE id = ?", [docId]);
+      await local.documents.updateDocument(docId, { summary: 'changed' });
+      const raw = await client.execute("SELECT year FROM documents WHERE id = ?", [docId]);
+      expect((raw.rows[0] as Record<string, unknown>).year).toBeNull();
+    });
+
     it('cascade-deletes related rows on deleteDocument', async () => {
       await repos.documents.addDocument(makeDocument());
       await repos.actionItems.addActionItem(makeActionItem());

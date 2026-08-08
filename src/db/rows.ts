@@ -4,7 +4,6 @@ import type { ActionItemId } from '../domain/model/action-item.ts';
 import type { CategoryId } from '../domain/model/category.ts';
 import type { AnalysisJobId, AnalysisJobStatus } from '../domain/model/analysis-job.ts';
 import type { ChatMessageId, ChatRole } from '../domain/model/chat-message.ts';
-import type { PendingDeletionId } from '../domain/model/pending-deletion.ts';
 import type { AppSettingsRecordId } from '../domain/model/app-settings.ts';
 
 export interface DocumentRow {
@@ -82,13 +81,6 @@ export interface ChatMessageRow {
   content: string;
   createdAt: string;
   updatedAt: string;
-}
-
-export interface PendingDeletionRow {
-  id: PendingDeletionId;
-  tableName: string;
-  recordId: string;
-  createdAt: string;
 }
 
 export interface AppSettingsRow {

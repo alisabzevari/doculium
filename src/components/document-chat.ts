@@ -9,7 +9,7 @@ import { DocumentChat } from '../domain/ai/document-chat.ts';
 import { documentContentText } from '../domain/ai/document-content.ts';
 import { getModel } from '../ai/provider.ts';
 import { getSettings } from '../db/config-store.ts';
-import { getChatMessages, addChatMessage, clearChatMessages, addActionItem, markActionItemDone, getActionItemsByDocument } from '../db/document-store.ts';
+import { getRepositories } from '../db/runtime.ts';
 import { v4 as uuid } from 'uuid';
 import { brandId } from '../domain/model/id.ts';
 import type { Document, DocumentId } from '../domain/model/document.ts';
@@ -42,9 +42,13 @@ export class DocumentChatComponent extends LitElement {
   async connectedCallback() {
     super.connectedCallback();
     if (this.document) {
-      const stored = await getChatMessages(this.document.id);
-      this.messages = stored.map(m => ({ role: m.role, content: m.content }));
-      this.conversation = stored.map(m => ({ role: m.role, content: m.content }));
+      try {
+        const stored = await getRepositories().chatMessages.getChatMessages(this.document.id);
+        this.messages = stored.map(m => ({ role: m.role, content: m.content }));
+        this.conversation = stored.map(m => ({ role: m.role, content: m.content }));
+      } catch {
+        // not connected — no stored chat available
+      }
       await this.updateComplete;
       this._scrollDown();
     }
@@ -53,7 +57,7 @@ export class DocumentChatComponent extends LitElement {
   private async _save(role: 'user' | 'assistant', content: string) {
     if (!this.document) return;
     const now = Temporal.Now.instant();
-    await addChatMessage({
+    await getRepositories().chatMessages.addChatMessage({
       id: brandId<ChatMessageId>(uuid()),
       documentId: this.document.id,
       role,
@@ -75,7 +79,7 @@ export class DocumentChatComponent extends LitElement {
         execute: async ({ text, urgency }) => {
           this.toolsRan = true;
           const now = Temporal.Now.instant();
-          await addActionItem({
+          await getRepositories().actionItems.addActionItem({
             id: brandId<ActionItemId>(uuid()),
             documentId,
             text,
@@ -96,7 +100,7 @@ export class DocumentChatComponent extends LitElement {
         }),
         execute: async ({ id }) => {
           this.toolsRan = true;
-          await markActionItemDone(brandId<ActionItemId>(id));
+          await getRepositories().actionItems.markActionItemDone(brandId<ActionItemId>(id));
           return { success: true };
         },
       }),
@@ -105,7 +109,7 @@ export class DocumentChatComponent extends LitElement {
         inputSchema: z.object({}),
         execute: async () => {
           this.toolsRan = true;
-          const items = await getActionItemsByDocument(documentId);
+          const items = await getRepositories().actionItems.getActionItemsByDocument(documentId);
           return items.map(i => ({ id: i.id, text: i.text, urgency: i.urgency, completed: i.completed }));
         },
       }),
@@ -160,7 +164,7 @@ export class DocumentChatComponent extends LitElement {
 
   private async _clear() {
     if (!this.document) return;
-    await clearChatMessages(this.document.id);
+    await getRepositories().chatMessages.clearChatMessages(this.document.id);
     this.messages = [];
     this.conversation = [];
   }

@@ -1,6 +1,6 @@
 import { LitElement, html } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
-import { addDocument, findDocumentByHash, updateDocument } from '../db/document-store.ts';
+import { getRepositories } from '../db/runtime.ts';
 import { v4 as uuid } from 'uuid';
 import { brandId } from '../domain/model/id.ts';
 import type { DocumentId } from '../domain/model/document.ts';
@@ -45,7 +45,8 @@ export class SharePage extends LitElement {
       const file = new File([blob], fileName, { type: blob.type || 'application/pdf' });
       const hash = await computeFileHash(file);
 
-      const existing = await findDocumentByHash(hash);
+      const repos = getRepositories();
+      const existing = await repos.documents.findDocumentByHash(hash);
       if (existing) {
         await cache.delete(shareId);
         this.status = 'done';
@@ -64,7 +65,7 @@ export class SharePage extends LitElement {
       }
 
       const now = Temporal.Now.instant();
-      await addDocument({
+      await repos.documents.addDocument({
         id: brandId<DocumentId>(uuid()),
         originalName: fileName,
         originalPath: fileName,
@@ -79,13 +80,13 @@ export class SharePage extends LitElement {
 
       await cache.delete(shareId);
 
-      const doc = await findDocumentByHash(hash);
+      const doc = await repos.documents.findDocumentByHash(hash);
       if (doc) {
         const provider = await getStorageProvider();
         if (await provider.isReady()) {
           try {
             const storedPath = await provider.writeFile(fileName, blob);
-            await updateDocument(doc.id, {}); // touch
+            await repos.documents.updateDocument(doc.id, {}); // touch
           } catch {
             // storage write failed, doc still in DB
           }

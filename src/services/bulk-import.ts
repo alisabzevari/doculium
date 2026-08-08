@@ -1,5 +1,5 @@
 import { extractTextFromPDF } from '../utils/pdf-parser.ts';
-import { addDocument, findDocumentByHash, findDocumentByDropboxHash, updateDocument, addAnalysisJob } from '../db/document-store.ts';
+import { getRepositories } from '../db/runtime.ts';
 import { v4 as uuid } from 'uuid';
 import { brandId } from '../domain/model/id.ts';
 import type { DocumentId } from '../domain/model/document.ts';
@@ -34,6 +34,7 @@ export async function scanAndImport(
     });
   }
 
+  const repos = getRepositories();
   const total = allEntries.length;
   let imported = 0;
   let skipped = 0;
@@ -46,18 +47,18 @@ export async function scanAndImport(
         try {
           // Fast path: use provider hash (e.g. Dropbox content_hash) to skip download
           if (entry.hash) {
-            const existing = await findDocumentByDropboxHash(entry.hash);
+            const existing = await repos.documents.findDocumentByDropboxHash(entry.hash);
             if (existing) return null;
           }
 
           const file = await provider.getFile(entry.path);
           const hash = await computeFileHash(file);
 
-          const existing = await findDocumentByHash(hash);
+          const existing = await repos.documents.findDocumentByHash(hash);
           if (existing) {
             // Backfill dropboxContentHash for files imported before we tracked it
             if (entry.hash && !existing.dropboxContentHash) {
-              await updateDocument(existing.id, { dropboxContentHash: entry.hash });
+              await repos.documents.updateDocument(existing.id, { dropboxContentHash: entry.hash });
             }
             return null;
           }
@@ -81,7 +82,7 @@ export async function scanAndImport(
           }
 
           const now = Temporal.Now.instant();
-          await addDocument({
+          await repos.documents.addDocument({
             id: brandId<DocumentId>(uuid()),
             originalName: entry.name,
             originalPath: entry.path,
@@ -133,6 +134,7 @@ export async function scanAndImportRoot(
     });
   }
 
+  const repos = getRepositories();
   const total = rootEntries.length;
   let imported = 0;
   let skipped = 0;
@@ -144,17 +146,17 @@ export async function scanAndImportRoot(
       batch.map(async (entry) => {
         try {
           if (entry.hash) {
-            const existing = await findDocumentByDropboxHash(entry.hash);
+            const existing = await repos.documents.findDocumentByDropboxHash(entry.hash);
             if (existing) return null;
           }
 
           const file = await provider.getFile(entry.path);
           const hash = await computeFileHash(file);
 
-          const existing = await findDocumentByHash(hash);
+          const existing = await repos.documents.findDocumentByHash(hash);
           if (existing) {
             if (entry.hash && !existing.dropboxContentHash) {
-              await updateDocument(existing.id, { dropboxContentHash: entry.hash });
+              await repos.documents.updateDocument(existing.id, { dropboxContentHash: entry.hash });
             }
             return null;
           }
@@ -168,7 +170,7 @@ export async function scanAndImportRoot(
 
           const now = Temporal.Now.instant();
           const docId = brandId<DocumentId>(uuid());
-          await addDocument({
+          await repos.documents.addDocument({
             id: docId,
             originalName: entry.name,
             originalPath: entry.path,
@@ -182,7 +184,7 @@ export async function scanAndImportRoot(
             createdAt: now, updatedAt: now, syncedAt: null,
           });
 
-          await addAnalysisJob({
+          await repos.analysisJobs.addAnalysisJob({
             id: brandId<AnalysisJobId>(uuid()),
             documentId: docId,
             status: 'queued',

@@ -17,7 +17,6 @@
     "@libsql/client": "^0.17.4",
     "@lit-labs/router": "^0.1.4",
     "ai": "^7.0.48",
-    "dexie": "^4.4.4",
     "lit": "^3.3.3",
     "lucide": "^1.23.0",
     "marked": "^18.0.5",

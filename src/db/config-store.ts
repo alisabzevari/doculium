@@ -1,7 +1,7 @@
-import { db, getDefaultCategories } from './schema.ts';
+import { getRepositories } from './runtime.ts';
 import { brandId } from '../domain/model/id.ts';
 import type { AppSettingsRecordId } from '../domain/model/app-settings.ts';
-import { getClient } from './turso-sync.ts';
+import type { Category, CategoryId } from '../domain/model/category.ts';
 
 export interface AIProviderConfig {
   baseUrl: string;
@@ -111,13 +111,27 @@ const LOCAL_FALLBACKS: AppSettings = {
   categories: ['Home', 'Education', 'Car', 'Medical', 'Misc', 'Work'],
 };
 
+const DEFAULT_CATEGORIES: Omit<Category, 'createdAt' | 'updatedAt'>[] = [
+  { id: brandId<CategoryId>('cat-home'), name: 'Home', icon: '🏠', color: 'primary', isBuiltIn: true, order: 0 },
+  { id: brandId<CategoryId>('cat-education'), name: 'Education', icon: '🎓', color: 'secondary', isBuiltIn: true, order: 1 },
+  { id: brandId<CategoryId>('cat-car'), name: 'Car', icon: '🚗', color: 'error', isBuiltIn: true, order: 2 },
+  { id: brandId<CategoryId>('cat-medical'), name: 'Medical', icon: '🏥', color: 'success', isBuiltIn: true, order: 3 },
+  { id: brandId<CategoryId>('cat-misc'), name: 'Misc', icon: '📋', color: 'ghost', isBuiltIn: true, order: 4 },
+  { id: brandId<CategoryId>('cat-work'), name: 'Work', icon: '💼', color: 'warning', isBuiltIn: true, order: 5 },
+];
+
+export function getDefaultCategories(): Category[] {
+  const now = Temporal.Now.instant();
+  return DEFAULT_CATEGORIES.map((c) => ({ ...c, createdAt: now, updatedAt: now }));
+}
+
 export async function getSettings(): Promise<AppSettings> {
   const local = localStorageDefaults();
   const env = envDefaults();
 
   let prompts: Partial<Pick<AppSettings, 'analysisPrompt' | 'searchPrompt' | 'chatPrompt' | 'improvePrompt'>> = {};
   try {
-    const row = await db.appSettings.get(brandId<AppSettingsRecordId>('default'));
+    const row = await getRepositories().appSettings.getAppSettings();
     if (row) {
       prompts = {
         analysisPrompt: row.analysisPrompt,
@@ -126,7 +140,7 @@ export async function getSettings(): Promise<AppSettings> {
         improvePrompt: row.improvePrompt,
       };
     }
-  } catch { /* table may not exist yet on first load */ }
+  } catch { /* not connected yet — use defaults */ }
 
   return {
     ...LOCAL_FALLBACKS,
@@ -137,27 +151,6 @@ export async function getSettings(): Promise<AppSettings> {
 }
 
 export async function saveSettings(settings: AppSettings): Promise<void> {
-  const now = Temporal.Now.instant().toString();
-
-  const appSettingsRow = {
-    id: brandId<AppSettingsRecordId>('default'),
-    analysisPrompt: settings.analysisPrompt,
-    searchPrompt: settings.searchPrompt,
-    chatPrompt: settings.chatPrompt,
-    improvePrompt: settings.improvePrompt,
-    updatedAt: now,
-  };
-
-  const client = getClient();
-  if (client) {
-    await client.execute({
-      sql: `INSERT OR REPLACE INTO app_settings (id, analysisPrompt, searchPrompt, chatPrompt, improvePrompt, updatedAt) VALUES (?, ?, ?, ?, ?, ?)`,
-      args: [appSettingsRow.id, appSettingsRow.analysisPrompt, appSettingsRow.searchPrompt, appSettingsRow.chatPrompt, appSettingsRow.improvePrompt, appSettingsRow.updatedAt],
-    });
-  }
-
-  await db.appSettings.put(appSettingsRow);
-
   localStorage.setItem(STORAGE_KEY, JSON.stringify({
     aiProvider: settings.aiProvider,
     tursoUrl: settings.tursoUrl,
@@ -165,12 +158,25 @@ export async function saveSettings(settings: AppSettings): Promise<void> {
     theme: settings.theme,
     categories: settings.categories,
   }));
+
+  try {
+    await getRepositories().appSettings.saveAppSettings({
+      id: brandId<AppSettingsRecordId>('default'),
+      analysisPrompt: settings.analysisPrompt,
+      searchPrompt: settings.searchPrompt,
+      chatPrompt: settings.chatPrompt,
+      improvePrompt: settings.improvePrompt,
+      updatedAt: Temporal.Now.instant(),
+    });
+  } catch { /* not connected yet — will be pushed after initTurso */ }
 }
 
 export async function seedCategories(): Promise<void> {
-  const count = await db.categories.count();
-  if (count === 0) {
-    const cats = await getDefaultCategories();
-    await db.categories.bulkAdd(cats);
-  }
+  try {
+    const repos = getRepositories();
+    if (await repos.categories.getCategoryCount() > 0) return;
+    for (const cat of getDefaultCategories()) {
+      await repos.categories.addCategory(cat);
+    }
+  } catch { /* not connected yet */ }
 }

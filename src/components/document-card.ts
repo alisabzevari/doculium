@@ -4,8 +4,7 @@ import type { Document } from '../domain/model/document.ts';
 import type { AnalysisJobId } from '../domain/model/analysis-job.ts';
 import type { AnalysisResult } from '../domain/model/analysis-result.ts';
 import { brandId } from '../domain/model/id.ts';
-import { db } from '../db/schema.ts';
-import { addAnalysisJob, getDocument, resetDocumentForAnalysis } from '../db/document-store.ts';
+import { getRepositories } from '../db/runtime.ts';
 import { processQueue } from '../services/analysis-queue.ts';
 import { v4 as uuid } from 'uuid';
 
@@ -32,11 +31,12 @@ export class DocumentCard extends LitElement {
     e.stopPropagation();
     if (this.analyzing) return;
     this.analyzing = true;
+    const repos = getRepositories();
     const now = Temporal.Now.instant();
     if (this.document.status === 'analyzed') {
-      await resetDocumentForAnalysis(this.document.id);
+      await repos.documents.resetDocumentForAnalysis(this.document.id);
     }
-    await addAnalysisJob({
+    await repos.analysisJobs.addAnalysisJob({
       id: brandId<AnalysisJobId>(uuid()),
       documentId: this.document.id,
       status: 'queued',
@@ -51,7 +51,7 @@ export class DocumentCard extends LitElement {
       updatedAt: now,
     });
     await processQueue([this.document.id], async (p) => {
-      const fresh = await getDocument(this.document.id);
+      const fresh = await repos.documents.getDocument(this.document.id);
       if (fresh) this.document = fresh;
       this.requestUpdate();
       if (p.status === 'analyzed' || p.status === 'error') {
@@ -66,8 +66,12 @@ export class DocumentCard extends LitElement {
   async connectedCallback() {
     super.connectedCallback();
     if (!DocumentCard._iconCache) {
-      const cats = await db.categories.toArray();
-      DocumentCard._iconCache = new Map(cats.map(c => [c.name, c.icon]));
+      try {
+        const cats = await getRepositories().categories.getAllCategories();
+        DocumentCard._iconCache = new Map(cats.map(c => [c.name, c.icon]));
+      } catch {
+        DocumentCard._iconCache = new Map();
+      }
     }
   }
 

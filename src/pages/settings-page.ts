@@ -1,12 +1,10 @@
 import { LitElement, html } from 'lit';
 import { customElement, state, query } from 'lit/decorators.js';
-import { getSettings, saveSettings, type AppSettings } from '../db/config-store.ts';
-import { db } from '../db/schema.ts';
+import { getSettings, saveSettings, seedCategories, type AppSettings } from '../db/config-store.ts';
+import { getRepositories } from '../db/runtime.ts';
 import { resetModel, testAIConnection } from '../ai/provider.ts';
-import { initTurso, getLastError, pushSettingsNow, isTursoConnected, autoPullAll, startPeriodicSync } from '../db/turso-sync.ts';
+import { initTurso, getLastError, isTursoConnected } from '../db/turso-sync.ts';
 import type { Category, CategoryId } from '../domain/model/category.ts';
-import type { PendingDeletionId } from '../domain/model/pending-deletion.ts';
-import { categoryFromRow, categoryToRow } from '../db/mappers.ts';
 import { brandId } from '../domain/model/id.ts';
 import { v4 as uuid } from 'uuid';
 import { type ToastNotification } from '../components/toast-notification.ts';
@@ -23,7 +21,6 @@ export class SettingsPage extends LitElement {
   @state() private categories: Category[] = [];
   @state() private connectionStatus = '';
   @state() private syncStatus = '';
-  @state() private syncProgress: { phase: string; current: number; total: number } | null = null;
   @state() private newCategoryName = '';
   @state() private activeTab = 'ai';
   @state() private folderName: string | null = null;
@@ -43,7 +40,11 @@ export class SettingsPage extends LitElement {
     super.connectedCallback();
     this.settings = await getSettings();
     document.documentElement.setAttribute('data-theme', this.settings.theme);
-    this.categories = (await db.categories.toArray()).map(categoryFromRow);
+    try {
+      this.categories = await getRepositories().categories.getAllCategories();
+    } catch {
+      this.categories = [];
+    }
     this.syncStatus = isTursoConnected() ? '✅ Cloud connected' : '';
 
     this.storageConfig = getStorageConfig();
@@ -96,8 +97,9 @@ export class SettingsPage extends LitElement {
     const wasConnected = isTursoConnected();
     const ok = await initTurso(this.settings.tursoUrl, this.settings.tursoToken);
     if (ok) {
-      await autoPullAll();
-      startPeriodicSync();
+      await seedCategories();
+      await saveSettings(this.settings!);
+      this.categories = await getRepositories().categories.getAllCategories();
       this.syncStatus = '✅ Cloud connected';
     } else if (wasConnected) {
       this.syncStatus = '❌ Cloud disconnected';
@@ -125,7 +127,6 @@ export class SettingsPage extends LitElement {
   private async sync() {
     if (!this.settings) return;
     this.syncStatus = 'Syncing...';
-    this.syncProgress = null;
     await this.save();
     if (!isTursoConnected()) {
       const ok = await initTurso(this.settings.tursoUrl, this.settings.tursoToken);
@@ -135,8 +136,9 @@ export class SettingsPage extends LitElement {
       }
     }
     try {
-      await autoPullAll();
-      this.syncStatus = '✅ Synced from cloud';
+      await seedCategories();
+      this.categories = await getRepositories().categories.getAllCategories();
+      this.syncStatus = '✅ Cloud connected';
     } catch {
       this.syncStatus = `❌ ${getLastError()}`;
     }
@@ -155,22 +157,14 @@ export class SettingsPage extends LitElement {
       createdAt: Temporal.Now.instant(),
       updatedAt: Temporal.Now.instant(),
     };
-    await db.categories.add(categoryToRow(cat));
+    await getRepositories().categories.addCategory(cat);
     this.categories = [...this.categories, cat];
     this.newCategoryName = '';
-    if (isTursoConnected()) {
-      await pushSettingsNow();
-    }
   }
 
   private async removeCategory(id: CategoryId) {
-    const now = Temporal.Now.instant().toString();
-    await db.pendingDeletions.add({ id: brandId<PendingDeletionId>(`cat-${id}`), tableName: 'categories', recordId: id, createdAt: now });
-    await db.categories.delete(id);
+    await getRepositories().categories.deleteCategory(id);
     this.categories = this.categories.filter(c => c.id !== id);
-    if (isTursoConnected()) {
-      await pushSettingsNow();
-    }
   }
 
   private async _selectLocalFolder() {
@@ -560,13 +554,7 @@ export class SettingsPage extends LitElement {
               <button class="tooltip btn btn-primary" data-tip="Save and reconnect" @click=${this.save}>Save</button>
               <button class="tooltip btn btn-ghost" data-tip="Force re-sync from cloud" @click=${this.sync}>Sync Now</button>
             </div>
-            ${this.syncProgress ? html`
-              <div class="space-y-2">
-                <progress class="progress progress-primary w-full" value="${this.syncProgress.current}" max="${Math.max(this.syncProgress.total, 1)}"></progress>
-                <p class="text-xs opacity-70">${this.syncProgress.phase} (${this.syncProgress.current}/${this.syncProgress.total})</p>
-              </div>
-            ` : ''}
-            ${this.syncStatus && !this.syncProgress ? html`<p class="text-sm">${this.syncStatus}</p>` : ''}
+            ${this.syncStatus ? html`<p class="text-sm">${this.syncStatus}</p>` : ''}
           </div>
         ` : ''}
 

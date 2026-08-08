@@ -45,10 +45,10 @@ export class DocumentRepository {
     id: DocumentId,
     changes: Partial<DocumentRow>,
   ): Promise<void> {
-    const existing = await this.getDocument(id);
+    const existing = await this.getRow(id);
     if (!existing) return;
     const merged: DocumentRow = {
-      ...toDocumentRow(existing),
+      ...existing,
       ...changes,
       updatedAt: Temporal.Now.instant().toString(),
     };
@@ -56,6 +56,46 @@ export class DocumentRepository {
       sql: `INSERT OR REPLACE INTO documents (${DOC_META_COLS}) VALUES (${DOC_META_PLACEHOLDERS})`,
       args: documentRowValues(merged),
     });
+  }
+
+  private async getRow(id: DocumentId): Promise<DocumentRow | undefined> {
+    const result = await this.client.execute({
+      sql: "SELECT * FROM documents WHERE id = ?",
+      args: [id],
+    });
+    const r = result.rows[0] as Record<string, unknown> | undefined;
+    if (!r) return undefined;
+    return {
+      id: brandId<DocumentId>(text(r.id)),
+      originalName: text(r.originalName),
+      originalPath: text(r.originalPath),
+      storedPath: nullableText(r.storedPath),
+      fileType: text(r.fileType),
+      fileSize: int(r.fileSize),
+      fileHash: text(r.fileHash),
+      extractedText: text(r.extractedText),
+      markdown: nullableText(r.markdown),
+      summary: text(r.summary),
+      audience: text(r.audience),
+      urgency: text(r.urgency, "medium") as Urgency,
+      taxRelevant: int(r.taxRelevant) === 1,
+      category: text(r.category),
+      year: r.year === null || r.year === undefined ? null : int(r.year),
+      month: r.month === null || r.month === undefined ? null : int(r.month),
+      dateFrom: nullableText(r.dateFrom),
+      dateTo: nullableText(r.dateTo),
+      suggestedFilename: nullableText(r.suggestedFilename),
+      tags: parseJSONArray(r.tags),
+      confidence: typeof r.confidence === "number" ? r.confidence : 0,
+      status: text(r.status) as DocumentStatus,
+      error: nullableText(r.error),
+      createdAt: text(r.createdAt),
+      updatedAt: text(r.updatedAt),
+      syncedAt: nullableText(r.syncedAt),
+      ...(r.dropboxContentHash !== undefined && r.dropboxContentHash !== null
+        ? { dropboxContentHash: text(r.dropboxContentHash) }
+        : {}),
+    };
   }
 
   async getDocument(id: DocumentId): Promise<Document | undefined> {
@@ -127,6 +167,16 @@ export class DocumentRepository {
     const result = await this.client.execute(
       "SELECT * FROM documents WHERE status = 'error'",
     );
+    return result.rows.map((r) => mapToDocument(r as Record<string, unknown>));
+  }
+
+  async getDocumentsByStatus(statuses: DocumentStatus[]): Promise<Document[]> {
+    if (statuses.length === 0) return [];
+    const placeholders = statuses.map(() => "?").join(", ");
+    const result = await this.client.execute({
+      sql: `SELECT * FROM documents WHERE status IN (${placeholders})`,
+      args: statuses,
+    });
     return result.rows.map((r) => mapToDocument(r as Record<string, unknown>));
   }
 
