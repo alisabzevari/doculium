@@ -15,7 +15,7 @@ export class ActionItemList extends LitElement {
     const checkbox = e.target as HTMLInputElement;
     const id = checkbox.dataset.id;
     if (id) {
-      await runtime.db.getRepositories().actionItems.markActionItemDone(runtime.util.brandId<ActionItemId>(id));
+      await runtime.actionItems.markActionItemDone(runtime.util.brandId<ActionItemId>(id));
       this.requestUpdate();
     }
   }

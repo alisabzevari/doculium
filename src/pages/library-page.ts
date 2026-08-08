@@ -66,11 +66,10 @@ export class LibraryPage extends LitElement {
 
   private async _loadMeta() {
     try {
-      const repos = runtime.db.getRepositories();
       const [yearCounts, catNames, stats] = await Promise.all([
-        repos.documents.getYearCounts(),
-        repos.documents.getCategoryNames(),
-        repos.documents.getStats(),
+        runtime.documents.getYearCounts(),
+        runtime.documents.getCategoryNames(),
+        runtime.documents.getStats(),
       ]);
       this.totalDocCount = stats.docs;
       this.localPendingCount = stats.pending + stats.analyzed;
@@ -99,19 +98,18 @@ export class LibraryPage extends LitElement {
   }
 
   private async _loadPage() {
-    const repos = runtime.db.getRepositories();
     let collection: Document[];
     const yearFilter = this.selectedYear === -1 ? null : this.selectedYear || null;
 
     if (this.searchQuery && this.searchQuery.length >= 2) {
-      collection = await repos.documents.searchDocuments(this.searchQuery);
+      collection = await runtime.documents.searchDocuments(this.searchQuery);
       if (yearFilter !== null) {
         collection = collection.filter(d => docYear(d) === yearFilter);
       }
     } else if (yearFilter !== null) {
-      collection = await repos.documents.getDocumentsByYear(yearFilter);
+      collection = await runtime.documents.getDocumentsByYear(yearFilter);
     } else {
-      collection = await repos.documents.getAllDocuments();
+      collection = await runtime.documents.getAllDocuments();
     }
 
     if (this.selectedCategory) {
@@ -131,7 +129,7 @@ export class LibraryPage extends LitElement {
 
   private async _computeCatCounts() {
     const yearFilter = this.selectedYear === -1 ? null : this.selectedYear || null;
-    this.catCounts = await runtime.db.getRepositories().documents.getCategoryCountsForYear(yearFilter);
+    this.catCounts = await runtime.documents.getCategoryCountsForYear(yearFilter);
   }
 
   private async _refresh() {
@@ -147,16 +145,15 @@ export class LibraryPage extends LitElement {
   }
 
   async analyzePending() {
-    const repos = runtime.db.getRepositories();
-    const pending = await repos.documents.getDocumentsByStatus(["pending", "error", "analyzed"]);
+    const pending = await runtime.documents.getDocumentsByStatus(["pending", "error", "analyzed"]);
     if (pending.length === 0) return;
     this.analyzing = true;
     const now = Temporal.Now.instant();
     for (const doc of pending) {
       if (doc.status === 'analyzed') {
-        await repos.documents.resetDocumentForAnalysis(doc.id);
+        await runtime.documents.resetDocumentForAnalysis(doc.id);
       }
-      await repos.analysisJobs.addAnalysisJob({
+      await runtime.analysisJobs.addAnalysisJob({
         id: runtime.util.brandId<AnalysisJobId>(uuid()),
         documentId: doc.id,
         status: 'queued',
@@ -183,7 +180,7 @@ export class LibraryPage extends LitElement {
   private async _deleteAll() {
     const ok = await this.confirmDialog.confirm(`Delete all ${this.totalDocCount} documents? This cannot be undone and will also remove all analysis data.`);
     if (!ok) return;
-    await runtime.db.getRepositories().documents.deleteAllDocuments();
+    await runtime.documents.deleteAllDocuments();
     this.selectedYear = 0;
     await this._refresh();
   }
@@ -218,10 +215,9 @@ export class LibraryPage extends LitElement {
   }
 
   private async _analyzeSelected() {
-    const repos = runtime.db.getRepositories();
     const ids = Array.from(this.selectedIds);
     if (ids.length === 0) return;
-    const docs = (await Promise.all(ids.map(id => repos.documents.getDocument(runtime.util.brandId<DocumentId>(id))))).filter((d): d is Document =>
+    const docs = (await Promise.all(ids.map(id => runtime.documents.getDocument(runtime.util.brandId<DocumentId>(id))))).filter((d): d is Document =>
       d !== undefined && (d.status === 'pending' || d.status === 'error' || d.status === 'analyzed')
     );
     if (docs.length === 0) return;
@@ -229,9 +225,9 @@ export class LibraryPage extends LitElement {
     const now = Temporal.Now.instant();
     for (const doc of docs) {
       if (doc.status === 'analyzed') {
-        await repos.documents.resetDocumentForAnalysis(doc.id);
+        await runtime.documents.resetDocumentForAnalysis(doc.id);
       }
-      await repos.analysisJobs.addAnalysisJob({
+      await runtime.analysisJobs.addAnalysisJob({
         id: runtime.util.brandId<AnalysisJobId>(uuid()),
         documentId: doc.id,
         status: 'queued',

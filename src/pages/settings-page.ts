@@ -30,14 +30,14 @@ export class SettingsPage extends LitElement {
 
   async connectedCallback() {
     super.connectedCallback();
-    this.settings = await runtime.db.getSettings();
+    this.settings = await runtime.getSettings();
     document.documentElement.setAttribute('data-theme', this.settings.theme);
     try {
-      this.categories = await runtime.db.getRepositories().categories.getAllCategories();
+      this.categories = await runtime.categories.getAllCategories();
     } catch {
       this.categories = [];
     }
-    this.syncStatus = runtime.db.isTursoConnected() ? '✅ Cloud connected' : '';
+    this.syncStatus = runtime.isConnected() ? '✅ Cloud connected' : '';
 
     this.storageConfig = runtime.storage.getStorageConfig();
     this.dropboxAppKeyInput = this.storageConfig.dropboxAppKey || '';
@@ -84,14 +84,10 @@ export class SettingsPage extends LitElement {
 
   private async save() {
     if (!this.settings) return;
-    await runtime.db.saveSettings(this.settings);
-    runtime.ai.resetModel();
-    const wasConnected = runtime.db.isTursoConnected();
-    const ok = await runtime.db.initTurso(this.settings.tursoUrl, this.settings.tursoToken);
+    const wasConnected = runtime.isConnected();
+    const ok = await runtime.saveSettings(this.settings);
     if (ok) {
-      await runtime.db.seedCategories();
-      await runtime.db.saveSettings(this.settings!);
-      this.categories = await runtime.db.getRepositories().categories.getAllCategories();
+      this.categories = await runtime.categories.getAllCategories();
       this.syncStatus = '✅ Cloud connected';
     } else if (wasConnected) {
       this.syncStatus = '❌ Cloud disconnected';
@@ -112,27 +108,26 @@ export class SettingsPage extends LitElement {
     if (!this.settings) return;
     this.syncStatus = 'Connecting...';
     await this.save();
-    const ok = await runtime.db.initTurso(this.settings.tursoUrl, this.settings.tursoToken);
-    this.syncStatus = ok ? '✅ Turso connected' : `❌ ${runtime.db.getLastError()}`;
+    const ok = await runtime.connect();
+    this.syncStatus = ok ? '✅ Turso connected' : `❌ ${runtime.getLastError()}`;
   }
 
   private async sync() {
     if (!this.settings) return;
     this.syncStatus = 'Syncing...';
     await this.save();
-    if (!runtime.db.isTursoConnected()) {
-      const ok = await runtime.db.initTurso(this.settings.tursoUrl, this.settings.tursoToken);
+    if (!runtime.isConnected()) {
+      const ok = await runtime.connect();
       if (!ok) {
-        this.syncStatus = `❌ ${runtime.db.getLastError()}`;
+        this.syncStatus = `❌ ${runtime.getLastError()}`;
         return;
       }
     }
     try {
-      await runtime.db.seedCategories();
-      this.categories = await runtime.db.getRepositories().categories.getAllCategories();
+      this.categories = await runtime.categories.getAllCategories();
       this.syncStatus = '✅ Cloud connected';
     } catch {
-      this.syncStatus = `❌ ${runtime.db.getLastError()}`;
+      this.syncStatus = `❌ ${runtime.getLastError()}`;
     }
   }
 
@@ -149,13 +144,13 @@ export class SettingsPage extends LitElement {
       createdAt: Temporal.Now.instant(),
       updatedAt: Temporal.Now.instant(),
     };
-    await runtime.db.getRepositories().categories.addCategory(cat);
+    await runtime.categories.addCategory(cat);
     this.categories = [...this.categories, cat];
     this.newCategoryName = '';
   }
 
   private async removeCategory(id: CategoryId) {
-    await runtime.db.getRepositories().categories.deleteCategory(id);
+    await runtime.categories.deleteCategory(id);
     this.categories = this.categories.filter(c => c.id !== id);
   }
 
@@ -525,7 +520,7 @@ export class SettingsPage extends LitElement {
 
             <div class="flex items-center gap-2 mb-2">
               <span class="text-sm font-semibold">Cloud Sync</span>
-              ${runtime.db.isTursoConnected() ? html`
+              ${runtime.isConnected() ? html`
                 <span class="badge badge-success badge-sm">Online</span>
               ` : html`
                 <span class="badge badge-ghost badge-sm">Offline</span>

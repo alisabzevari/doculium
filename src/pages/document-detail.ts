@@ -38,7 +38,7 @@ export class DocumentDetail extends LitElement {
    const id = path.split('/library/')[1];
    if (id) {
     try {
-      this.doc = await runtime.db.getRepositories().documents.getDocument(runtime.util.brandId<DocumentId>(id)) ?? null;
+      this.doc = await runtime.documents.getDocument(runtime.util.brandId<DocumentId>(id)) ?? null;
     } catch {
       this.doc = null;
     }
@@ -61,7 +61,7 @@ export class DocumentDetail extends LitElement {
 
   private async _loadActionItems() {
    if (this.doc) {
-    this.actionItems = await runtime.db.getRepositories().actionItems.getActionItemsByDocument(this.doc.id);
+    this.actionItems = await runtime.actionItems.getActionItemsByDocument(this.doc.id);
    }
   }
 
@@ -83,21 +83,20 @@ export class DocumentDetail extends LitElement {
       : this.doc.originalName;
     const ok = await this.confirmDialog.confirm(`Delete "${displayName}"? This cannot be undone.`);
     if (!ok) return;
-    await runtime.db.getRepositories().documents.deleteDocument(this.doc.id);
+    await runtime.documents.deleteDocument(this.doc.id);
     window.dispatchEvent(new CustomEvent('navigate', { detail: { path: '/library' } }));
   }
 
   private async _analyze() {
     if (!this.doc || this.analyzing) return;
     this.analyzing = true;
-    const repos = runtime.db.getRepositories();
     const now = Temporal.Now.instant();
     if (this.doc.status === 'analyzed') {
-      await repos.documents.resetDocumentForAnalysis(this.doc.id);
+      await runtime.documents.resetDocumentForAnalysis(this.doc.id);
     } else {
-      await repos.documents.updateDocument(this.doc.id, { error: null });
+      await runtime.documents.updateDocument(this.doc.id, { error: null });
     }
-    await repos.analysisJobs.addAnalysisJob({
+    await runtime.analysisJobs.addAnalysisJob({
       id: runtime.util.brandId<AnalysisJobId>(uuid()),
       documentId: this.doc.id,
       status: 'queued',
@@ -116,7 +115,7 @@ export class DocumentDetail extends LitElement {
         this.requestUpdate();
       });
     } catch {}
-    this.doc = (await repos.documents.getDocument(this.doc.id)) ?? null;
+    this.doc = (await runtime.documents.getDocument(this.doc.id)) ?? null;
     this.analyzing = false;
     if (this.doc) {
       this._loadActionItems();

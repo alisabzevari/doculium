@@ -27,12 +27,11 @@ export class DocumentCard extends LitElement {
     e.stopPropagation();
     if (this.analyzing) return;
     this.analyzing = true;
-    const repos = runtime.db.getRepositories();
     const now = Temporal.Now.instant();
     if (this.document.status === 'analyzed') {
-      await repos.documents.resetDocumentForAnalysis(this.document.id);
+      await runtime.documents.resetDocumentForAnalysis(this.document.id);
     }
-    await repos.analysisJobs.addAnalysisJob({
+    await runtime.analysisJobs.addAnalysisJob({
       id: runtime.util.brandId<AnalysisJobId>(uuid()),
       documentId: this.document.id,
       status: 'queued',
@@ -47,7 +46,7 @@ export class DocumentCard extends LitElement {
       updatedAt: now,
     });
     await runtime.services.processQueue([this.document.id], async (p) => {
-      const fresh = await repos.documents.getDocument(this.document.id);
+      const fresh = await runtime.documents.getDocument(this.document.id);
       if (fresh) this.document = fresh;
       this.requestUpdate();
       if (p.status === 'analyzed' || p.status === 'error') {
@@ -63,7 +62,7 @@ export class DocumentCard extends LitElement {
     super.connectedCallback();
     if (!DocumentCard._iconCache) {
       try {
-        const cats = await runtime.db.getRepositories().categories.getAllCategories();
+        const cats = await runtime.categories.getAllCategories();
         DocumentCard._iconCache = new Map(cats.map(c => [c.name, c.icon]));
       } catch {
         DocumentCard._iconCache = new Map();

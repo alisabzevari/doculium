@@ -25,10 +25,9 @@ export class DashboardPage extends LitElement {
 
   private async _refresh() {
     try {
-      const repos = runtime.db.getRepositories();
-      this.stats = await repos.documents.getStats();
-      this.actionItems = await repos.actionItems.getPendingActionItems();
-      this.recentDocs = await repos.documents.getRecentDocuments(6);
+      this.stats = await runtime.documents.getStats();
+      this.actionItems = await runtime.actionItems.getPendingActionItems();
+      this.recentDocs = await runtime.documents.getRecentDocuments(6);
     } catch {
       this.stats = { docs: 0, analyzed: 0, pending: 0, urgent: 0 };
       this.actionItems = [];

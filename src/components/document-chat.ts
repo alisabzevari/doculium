@@ -35,7 +35,7 @@ export class DocumentChatComponent extends LitElement {
     super.connectedCallback();
     if (this.document) {
       try {
-        const stored = await runtime.db.getRepositories().chatMessages.getChatMessages(this.document.id);
+        const stored = await runtime.chatMessages.getChatMessages(this.document.id);
         this.messages = stored.map(m => ({ role: m.role, content: m.content }));
         this.conversation = stored.map(m => ({ role: m.role, content: m.content }));
       } catch {
@@ -49,7 +49,7 @@ export class DocumentChatComponent extends LitElement {
   private async _save(role: 'user' | 'assistant', content: string) {
     if (!this.document) return;
     const now = Temporal.Now.instant();
-    await runtime.db.getRepositories().chatMessages.addChatMessage({
+    await runtime.chatMessages.addChatMessage({
       id: runtime.util.brandId<ChatMessageId>(uuid()),
       documentId: this.document.id,
       role,
@@ -71,7 +71,7 @@ export class DocumentChatComponent extends LitElement {
         execute: async ({ text, urgency }) => {
           this.toolsRan = true;
           const now = Temporal.Now.instant();
-          await runtime.db.getRepositories().actionItems.addActionItem({
+          await runtime.actionItems.addActionItem({
             id: runtime.util.brandId<ActionItemId>(uuid()),
             documentId,
             text,
@@ -92,7 +92,7 @@ export class DocumentChatComponent extends LitElement {
         }),
         execute: async ({ id }) => {
           this.toolsRan = true;
-          await runtime.db.getRepositories().actionItems.markActionItemDone(runtime.util.brandId<ActionItemId>(id));
+          await runtime.actionItems.markActionItemDone(runtime.util.brandId<ActionItemId>(id));
           return { success: true };
         },
       }),
@@ -101,7 +101,7 @@ export class DocumentChatComponent extends LitElement {
         inputSchema: z.object({}),
         execute: async () => {
           this.toolsRan = true;
-          const items = await runtime.db.getRepositories().actionItems.getActionItemsByDocument(documentId);
+          const items = await runtime.actionItems.getActionItemsByDocument(documentId);
           return items.map(i => ({ id: i.id, text: i.text, urgency: i.urgency, completed: i.completed }));
         },
       }),
@@ -120,7 +120,7 @@ export class DocumentChatComponent extends LitElement {
     this._save('user', text);
 
     try {
-      const settings = await runtime.db.getSettings();
+      const settings = await runtime.getSettings();
       const model = await runtime.ai.getModel();
       const chat = new runtime.ai.DocumentChat({ model, prompt: settings.chatPrompt });
       this.toolInProgress = '';
@@ -156,7 +156,7 @@ export class DocumentChatComponent extends LitElement {
 
   private async _clear() {
     if (!this.document) return;
-    await runtime.db.getRepositories().chatMessages.clearChatMessages(this.document.id);
+    await runtime.chatMessages.clearChatMessages(this.document.id);
     this.messages = [];
     this.conversation = [];
   }

@@ -28,10 +28,10 @@ export class AppShell extends LitElement {
   async connectedCallback() {
     super.connectedCallback();
 
-    const settings = await runtime.db.getSettings();
-    document.documentElement.setAttribute("data-theme", settings.theme);
+    await runtime.init();
 
-    await runtime.db.seedCategories();
+    const settings = await runtime.getSettings();
+    document.documentElement.setAttribute("data-theme", settings.theme);
 
     this._refreshUrgent();
 
@@ -59,7 +59,7 @@ export class AppShell extends LitElement {
 
   private async _refreshUrgent() {
     try {
-      const stats = await runtime.db.getRepositories().documents.getStats();
+      const stats = await runtime.documents.getStats();
       this.urgentCount = stats.urgent;
     } catch {
       this.urgentCount = 0;

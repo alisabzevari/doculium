@@ -41,8 +41,7 @@ export class SharePage extends LitElement {
       const file = new File([blob], fileName, { type: blob.type || 'application/pdf' });
       const hash = await runtime.storage.computeFileHash(file);
 
-      const repos = runtime.db.getRepositories();
-      const existing = await repos.documents.findDocumentByHash(hash);
+      const existing = await runtime.documents.findDocumentByHash(hash);
       if (existing) {
         await cache.delete(shareId);
         this.status = 'done';
@@ -61,7 +60,7 @@ export class SharePage extends LitElement {
       }
 
       const now = Temporal.Now.instant();
-      await repos.documents.addDocument({
+      await runtime.documents.addDocument({
         id: runtime.util.brandId<DocumentId>(uuid()),
         originalName: fileName,
         originalPath: fileName,
@@ -76,13 +75,13 @@ export class SharePage extends LitElement {
 
       await cache.delete(shareId);
 
-      const doc = await repos.documents.findDocumentByHash(hash);
+      const doc = await runtime.documents.findDocumentByHash(hash);
       if (doc) {
         const provider = await runtime.storage.getStorageProvider();
         if (await provider.isReady()) {
           try {
             const storedPath = await provider.writeFile(fileName, blob);
-            await repos.documents.updateDocument(doc.id, {}); // touch
+            await runtime.documents.updateDocument(doc.id, {}); // touch
           } catch {
             // storage write failed, doc still in DB
           }
