@@ -1,21 +1,22 @@
-import { getRepositories } from '../db/repositories.ts';
-import type { Repositories } from '../db/repository.ts';
-import { getSettings, saveSettings, seedCategories } from '../db/config-store.ts';
-import type { AppSettings, AIProviderConfig } from '../db/config-store.ts';
-import { initTurso, isTursoConnected, getLastError } from '../db/turso-sync.ts';
-import type { DocumentRepository } from '../db/document-repository.ts';
-import type { ActionItemRepository } from '../db/action-item-repository.ts';
-import type { CategoryRepository } from '../db/category-repository.ts';
-import type { AnalysisJobRepository } from '../db/analysis-job-repository.ts';
-import type { ChatMessageRepository } from '../db/chat-message-repository.ts';
-import type { AppSettingsRepository } from '../db/app-settings-repository.ts';
+import { Settings } from '../db/settings.ts';
+import type { AppSettings, AIProviderConfig } from '../db/settings.ts';
+import { initTurso, isTursoConnected, getLastError, getClient } from '../db/turso-sync.ts';
+import type { TursoClient } from '../db/turso.ts';
+import { DocumentRepository } from '../db/document-repository.ts';
+import { ActionItemRepository } from '../db/action-item-repository.ts';
+import { CategoryRepository } from '../db/category-repository.ts';
+import { AnalysisJobRepository } from '../db/analysis-job-repository.ts';
+import { ChatMessageRepository } from '../db/chat-message-repository.ts';
+import { AppSettingsRepository } from '../db/app-settings-repository.ts';
 import { getModel, resetModel, testAIConnection } from '../ai/provider.ts';
 import { DocumentChat } from './ai/document-chat.ts';
 import { documentContentText } from './ai/document-content.ts';
 import { Converter } from './ai/converter.ts';
 import { Analyzer } from './ai/analyzer.ts';
 import { processQueue } from '../services/analysis-queue.ts';
+import type { AnalysisQueueDeps, QueueCallback } from '../services/analysis-queue.ts';
 import { scanAndImport, scanAndImportRoot } from '../services/bulk-import.ts';
+import type { BulkImportDeps, ScanProgress } from '../services/bulk-import.ts';
 import {
   getStorageProvider,
   getStorageConfig,
@@ -40,8 +41,18 @@ import { extractTextFromPDF } from '../utils/pdf-parser.ts';
 // exactly once regardless of which page is mounted first.
 export class Runtime {
   private _settings: AppSettings | null = null;
+  private _settingsStore: Settings | null = null;
   private _initPromise: Promise<void> | null = null;
-  private _repos: Repositories | null = null;
+
+  // Per-table repository instances, built individually from the live Turso
+  // client. They are (re)built on every successful connect and cleared on
+  // failure; getters lazily construct them from the client if missing.
+  private _documents: DocumentRepository | null = null;
+  private _actionItems: ActionItemRepository | null = null;
+  private _categories: CategoryRepository | null = null;
+  private _analysisJobs: AnalysisJobRepository | null = null;
+  private _chatMessages: ChatMessageRepository | null = null;
+  private _appSettings: AppSettingsRepository | null = null;
 
   // ── initialization (application-scoped, idempotent) ──
 
@@ -54,7 +65,8 @@ export class Runtime {
 
   private async _bootstrap(): Promise<void> {
     try {
-      this._settings = await getSettings();
+      this._settingsStore = new Settings(null, null);
+      this._settings = await this._settingsStore.get();
       await this._applySharedConfig(this._settings);
       if (this._settings.tursoUrl && this._settings.tursoToken) {
         await this._connect();
@@ -86,7 +98,7 @@ export class Runtime {
   // ── connection (re)initialization ──
 
   async connect(): Promise<boolean> {
-    if (!this._settings) this._settings = await getSettings();
+    if (!this._settings) this._settings = await this.getSettings();
     return this._connect();
   }
 
@@ -94,10 +106,11 @@ export class Runtime {
     if (!this._settings) return false;
     const ok = await initTurso(this._settings.tursoUrl, this._settings.tursoToken);
     if (ok) {
-      this._repos = getRepositories();
-      await seedCategories();
+      this._buildRepos();
+      this._settingsStore = new Settings(this._appSettings!, this._categories!);
+      await this._settingsStore.seedCategories();
     } else {
-      this._repos = null;
+      this._clearRepos();
     }
     return ok;
   }
@@ -110,65 +123,107 @@ export class Runtime {
     return getLastError();
   }
 
-  // ── repository instances (each separate at the runtime root) ──
+  // ── repositories (each instantiated separately at the runtime root) ──
 
-  private _require(): Repositories {
-    if (!this._repos) {
-      this._repos = getRepositories();
+  private _requireClient(): TursoClient {
+    const client = getClient();
+    if (!client) {
+      throw new Error('Not connected to the cloud database. Connect in Settings first.');
     }
-    return this._repos;
+    return client as unknown as TursoClient;
+  }
+
+  private _buildRepos(): void {
+    const client = this._requireClient();
+    this._documents = new DocumentRepository(client);
+    this._actionItems = new ActionItemRepository(client);
+    this._categories = new CategoryRepository(client);
+    this._analysisJobs = new AnalysisJobRepository(client);
+    this._chatMessages = new ChatMessageRepository(client);
+    this._appSettings = new AppSettingsRepository(client);
+  }
+
+  private _clearRepos(): void {
+    this._documents = null;
+    this._actionItems = null;
+    this._categories = null;
+    this._analysisJobs = null;
+    this._chatMessages = null;
+    this._appSettings = null;
   }
 
   get documents(): DocumentRepository {
-    return this._require().documents;
+    if (!this._documents) this._documents = new DocumentRepository(this._requireClient());
+    return this._documents;
   }
 
   get actionItems(): ActionItemRepository {
-    return this._require().actionItems;
+    if (!this._actionItems) this._actionItems = new ActionItemRepository(this._requireClient());
+    return this._actionItems;
   }
 
   get categories(): CategoryRepository {
-    return this._require().categories;
+    if (!this._categories) this._categories = new CategoryRepository(this._requireClient());
+    return this._categories;
   }
 
   get analysisJobs(): AnalysisJobRepository {
-    return this._require().analysisJobs;
+    if (!this._analysisJobs) this._analysisJobs = new AnalysisJobRepository(this._requireClient());
+    return this._analysisJobs;
   }
 
   get chatMessages(): ChatMessageRepository {
-    return this._require().chatMessages;
-  }
-
-  get appSettings(): AppSettingsRepository {
-    return this._require().appSettings;
+    if (!this._chatMessages) this._chatMessages = new ChatMessageRepository(this._requireClient());
+    return this._chatMessages;
   }
 
   // ── settings ──
 
   async getSettings(): Promise<AppSettings> {
     if (this._settings) return this._settings;
-    this._settings = await getSettings();
+    if (!this._settingsStore) this._settingsStore = new Settings(null, null);
+    this._settings = await this._settingsStore.get();
     return this._settings;
   }
 
   async saveSettings(settings: AppSettings): Promise<boolean> {
-    await saveSettings(settings);
+    if (!this._settingsStore) this._settingsStore = new Settings(null, null);
     this._settings = settings;
+    await this._settingsStore.save(settings);
     resetModel();
     const ok = await this._connect();
     if (ok) {
       // persist prompts into the cloud app-settings record now that we are connected
-      await saveSettings(settings);
+      await this._settingsStore.save(settings);
     }
     return ok;
+  }
+
+  // ── service dependency wiring ──
+
+  private _queueDeps(): AnalysisQueueDeps {
+    return {
+      documents: this.documents,
+      analysisJobs: this.analysisJobs,
+      actionItems: this.actionItems,
+      categories: this.categories,
+      getSettings: () => this.getSettings(),
+    };
+  }
+
+  private _importDeps(): BulkImportDeps {
+    return {
+      documents: this.documents,
+      analysisJobs: this.analysisJobs,
+    };
   }
 
   // ── namespaces ──
 
   ai = {
-    getModel,
+    getModel: (settings: AppSettings) => getModel(settings),
     resetModel,
-    testAIConnection,
+    testAIConnection: (settings: AppSettings) => testAIConnection(settings),
     DocumentChat,
     documentContentText,
     Converter,
@@ -176,9 +231,12 @@ export class Runtime {
   };
 
   services = {
-    processQueue,
-    scanAndImport,
-    scanAndImportRoot,
+    processQueue: (docIds?: string[], onProgress?: QueueCallback) =>
+      processQueue(this._queueDeps(), docIds, onProgress),
+    scanAndImport: (onProgress?: (p: ScanProgress) => void) =>
+      scanAndImport(this._importDeps(), onProgress),
+    scanAndImportRoot: (onProgress?: (p: ScanProgress) => void) =>
+      scanAndImportRoot(this._importDeps(), onProgress),
   };
 
   storage = {
@@ -221,8 +279,7 @@ export type { Markdown } from './model/markdown.ts';
 export type { AnalysisError } from './model/analysis-error.ts';
 export type { AppSettingsRecord, AppSettingsRecordId } from './model/app-settings.ts';
 
-export type { AppSettings, AIProviderConfig } from '../db/config-store.ts';
-export type { Repositories } from '../db/repository.ts';
+export type { AppSettings, AIProviderConfig } from '../db/settings.ts';
 export type { StorageConfig, StorageProvider, FileEntry } from '../services/storage/types.ts';
 export type { ScanProgress } from '../services/bulk-import.ts';
 export type { QueueCallback } from '../services/analysis-queue.ts';

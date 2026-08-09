@@ -98,9 +98,10 @@ export class SettingsPage extends LitElement {
   }
 
   private async testAI() {
+    if (!this.settings) return;
     this.connectionStatus = 'Testing...';
     await this.save();
-    const ok = await runtime.ai.testAIConnection();
+    const ok = await runtime.ai.testAIConnection(this.settings);
     this.connectionStatus = ok ? '✅ Connection successful!' : '❌ Connection failed';
   }
 

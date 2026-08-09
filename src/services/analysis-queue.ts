@@ -1,4 +1,3 @@
-import { getRepositories } from '../db/repositories.ts';
 import { getModel } from '../ai/provider.ts';
 import type { AnalysisResult } from '../domain/model/analysis-result.ts';
 import type { Markdown } from '../domain/model/markdown.ts';
@@ -6,10 +5,22 @@ import { documentContentText } from '../domain/ai/document-content.ts';
 import { Converter } from '../domain/ai/converter.ts';
 import { Analyzer } from '../domain/ai/analyzer.ts';
 import { v4 as uuid } from 'uuid';
-import { getSettings } from '../db/config-store.ts';
+import type { AppSettings } from '../db/settings.ts';
 import { getStorageProvider } from './storage/registry.ts';
 import { brandId } from '../domain/model/id.ts';
 import type { ActionItemId } from '../domain/model/action-item.ts';
+import type { DocumentRepository } from '../db/document-repository.ts';
+import type { AnalysisJobRepository } from '../db/analysis-job-repository.ts';
+import type { ActionItemRepository } from '../db/action-item-repository.ts';
+import type { CategoryRepository } from '../db/category-repository.ts';
+
+export interface AnalysisQueueDeps {
+  documents: DocumentRepository;
+  analysisJobs: AnalysisJobRepository;
+  actionItems: ActionItemRepository;
+  categories: CategoryRepository;
+  getSettings: () => Promise<AppSettings>;
+}
 
 function dateFromResult(r: AnalysisResult): string {
   if (r.dateFrom) return r.dateFrom.toString();
@@ -30,11 +41,12 @@ export type QueueCallback = (progress: {
 }) => void;
 
 export async function processQueue(
+  deps: AnalysisQueueDeps,
   docIds?: string[],
   onProgress?: QueueCallback,
 ): Promise<void> {
-  const repos = getRepositories();
-  let jobs = await repos.analysisJobs.getPendingAnalysisJobs();
+  const { documents, analysisJobs, actionItems, categories } = deps;
+  let jobs = await analysisJobs.getPendingAnalysisJobs();
   if (docIds) {
     jobs = jobs.filter(j => docIds.includes(j.documentId));
   }
@@ -42,19 +54,19 @@ export async function processQueue(
   let done = 0;
 
   for (const job of jobs) {
-    const doc = await repos.documents.getDocument(job.documentId);
+    const doc = await documents.getDocument(job.documentId);
     if (!doc || doc.status === 'analyzed') {
-      await repos.analysisJobs.updateAnalysisJob(job.id, { status: 'completed', completedAt: Temporal.Now.instant() });
+      await analysisJobs.updateAnalysisJob(job.id, { status: 'completed', completedAt: Temporal.Now.instant() });
       done++;
       continue;
     }
 
-    await repos.analysisJobs.updateAnalysisJob(job.id, { status: 'running', startedAt: Temporal.Now.instant() });
+    await analysisJobs.updateAnalysisJob(job.id, { status: 'running', startedAt: Temporal.Now.instant() });
     onProgress?.({ docId: doc.id, status: 'analyzing', done, total });
 
     try {
-      const settings = await getSettings();
-      const model = await getModel();
+      const settings = await deps.getSettings();
+      const model = await getModel(settings);
 
       let text = documentContentText(doc);
       if (text && text !== '[No extractable text]') {
@@ -63,21 +75,21 @@ export async function processQueue(
           const improved = await converter.convertToMarkdown(text);
           if (improved) {
             text = improved;
-            await repos.documents.updateDocument(doc.id, { markdown: text, status: 'converted' });
+            await documents.updateDocument(doc.id, { markdown: text, status: 'converted' });
           }
         } catch {
           // keep original text
         }
       }
 
-      const allCategories = await repos.categories.getAllCategories();
+      const allCategories = await categories.getAllCategories();
       const validCategoryNames = allCategories.map(c => c.name);
       const analyzer = new Analyzer({ model, prompt: settings.analysisPrompt });
       const result = await analyzer.analyze(text as Markdown, allCategories);
 
       const category = validCategoryNames.includes(result.category) ? result.category : 'Misc';
 
-      await repos.documents.updateDocument(doc.id, {
+      await documents.updateDocument(doc.id, {
         summary: result.summary,
         audience: result.audience,
         urgency: result.urgency,
@@ -96,7 +108,7 @@ export async function processQueue(
 
       for (const itemText of result.actionItems) {
         const now = Temporal.Now.instant();
-        await repos.actionItems.addActionItem({
+        await actionItems.addActionItem({
           id: brandId<ActionItemId>(uuid()),
           documentId: doc.id,
           text: itemText,
@@ -109,7 +121,7 @@ export async function processQueue(
         });
       }
 
-      await repos.analysisJobs.updateAnalysisJob(job.id, {
+      await analysisJobs.updateAnalysisJob(job.id, {
         status: 'completed',
         provider: settings.aiProvider.baseUrl,
         model: settings.aiProvider.model,
@@ -139,7 +151,7 @@ export async function processQueue(
               // original file may not exist anymore
             }
 
-            await repos.documents.updateDocument(doc.id, { storedPath });
+            await documents.updateDocument(doc.id, { storedPath });
           }
         } catch {
           // file organization failed silently — doc is still analyzed
@@ -149,11 +161,11 @@ export async function processQueue(
       done++;
       onProgress?.({ docId: doc.id, status: 'analyzed', done, total });
     } catch (err: any) {
-      await repos.documents.updateDocument(doc.id, {
+      await documents.updateDocument(doc.id, {
         status: 'error',
         error: JSON.stringify({ message: err.message, phase: 'analyzed' }),
       });
-      await repos.analysisJobs.updateAnalysisJob(job.id, {
+      await analysisJobs.updateAnalysisJob(job.id, {
         status: 'failed',
         error: err.message,
         completedAt: Temporal.Now.instant(),

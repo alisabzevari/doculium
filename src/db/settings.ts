@@ -1,6 +1,7 @@
-import { getRepositories } from './repositories.ts';
 import { brandId } from '../domain/model/id.ts';
 import type { AppSettingsRecordId } from '../domain/model/app-settings.ts';
+import type { AppSettingsRepository } from './app-settings-repository.ts';
+import type { CategoryRepository } from './category-repository.ts';
 import type { Category, CategoryId } from '../domain/model/category.ts';
 
 export interface AIProviderConfig {
@@ -120,63 +121,73 @@ const DEFAULT_CATEGORIES: Omit<Category, 'createdAt' | 'updatedAt'>[] = [
   { id: brandId<CategoryId>('cat-work'), name: 'Work', icon: '💼', color: 'warning', isBuiltIn: true, order: 5 },
 ];
 
-export function getDefaultCategories(): Category[] {
-  const now = Temporal.Now.instant();
-  return DEFAULT_CATEGORIES.map((c) => ({ ...c, createdAt: now, updatedAt: now }));
-}
+// Application settings with constructor-injected repositories. Repositories may
+// be null before a Turso connection exists — reads/writes then degrade to
+// local-only (localStorage) behavior instead of throwing.
+export class Settings {
+  constructor(
+    private appSettings: AppSettingsRepository | null,
+    private categories: CategoryRepository | null,
+  ) {}
 
-export async function getSettings(): Promise<AppSettings> {
-  const local = localStorageDefaults();
-  const env = envDefaults();
+  getDefaultCategories(): Category[] {
+    const now = Temporal.Now.instant();
+    return DEFAULT_CATEGORIES.map((c) => ({ ...c, createdAt: now, updatedAt: now }));
+  }
 
-  let prompts: Partial<Pick<AppSettings, 'analysisPrompt' | 'searchPrompt' | 'chatPrompt' | 'improvePrompt'>> = {};
-  try {
-    const row = await getRepositories().appSettings.getAppSettings();
-    if (row) {
-      prompts = {
-        analysisPrompt: row.analysisPrompt,
-        searchPrompt: row.searchPrompt,
-        chatPrompt: row.chatPrompt,
-        improvePrompt: row.improvePrompt,
-      };
-    }
-  } catch { /* not connected yet — use defaults */ }
+  async get(): Promise<AppSettings> {
+    const local = localStorageDefaults();
+    const env = envDefaults();
 
-  return {
-    ...LOCAL_FALLBACKS,
-    ...env,
-    ...local,
-    ...prompts,
-  };
-}
+    let prompts: Partial<Pick<AppSettings, 'analysisPrompt' | 'searchPrompt' | 'chatPrompt' | 'improvePrompt'>> = {};
+    try {
+      const row = await this.appSettings?.getAppSettings();
+      if (row) {
+        prompts = {
+          analysisPrompt: row.analysisPrompt,
+          searchPrompt: row.searchPrompt,
+          chatPrompt: row.chatPrompt,
+          improvePrompt: row.improvePrompt,
+        };
+      }
+    } catch { /* not connected yet — use defaults */ }
 
-export async function saveSettings(settings: AppSettings): Promise<void> {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify({
-    aiProvider: settings.aiProvider,
-    tursoUrl: settings.tursoUrl,
-    tursoToken: settings.tursoToken,
-    theme: settings.theme,
-    categories: settings.categories,
-  }));
+    return {
+      ...LOCAL_FALLBACKS,
+      ...env,
+      ...local,
+      ...prompts,
+    };
+  }
 
-  try {
-    await getRepositories().appSettings.saveAppSettings({
-      id: brandId<AppSettingsRecordId>('default'),
-      analysisPrompt: settings.analysisPrompt,
-      searchPrompt: settings.searchPrompt,
-      chatPrompt: settings.chatPrompt,
-      improvePrompt: settings.improvePrompt,
-      updatedAt: Temporal.Now.instant(),
-    });
-  } catch { /* not connected yet — will be pushed after initTurso */ }
-}
+  async save(settings: AppSettings): Promise<void> {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      aiProvider: settings.aiProvider,
+      tursoUrl: settings.tursoUrl,
+      tursoToken: settings.tursoToken,
+      theme: settings.theme,
+      categories: settings.categories,
+    }));
 
-export async function seedCategories(): Promise<void> {
-  try {
-    const repos = getRepositories();
-    if (await repos.categories.getCategoryCount() > 0) return;
-    for (const cat of getDefaultCategories()) {
-      await repos.categories.addCategory(cat);
-    }
-  } catch { /* not connected yet */ }
+    try {
+      await this.appSettings?.saveAppSettings({
+        id: brandId<AppSettingsRecordId>('default'),
+        analysisPrompt: settings.analysisPrompt,
+        searchPrompt: settings.searchPrompt,
+        chatPrompt: settings.chatPrompt,
+        improvePrompt: settings.improvePrompt,
+        updatedAt: Temporal.Now.instant(),
+      });
+    } catch { /* not connected yet — will be pushed after initTurso */ }
+  }
+
+  async seedCategories(): Promise<void> {
+    try {
+      if (!this.categories) return;
+      if (await this.categories.getCategoryCount() > 0) return;
+      for (const cat of this.getDefaultCategories()) {
+        await this.categories.addCategory(cat);
+      }
+    } catch { /* not connected yet */ }
+  }
 }
