@@ -8,6 +8,7 @@ import { CategoryRepository } from '../db/category-repository.ts';
 import { AnalysisJobRepository } from '../db/analysis-job-repository.ts';
 import { ChatMessageRepository } from '../db/chat-message-repository.ts';
 import { AppSettingsRepository } from '../db/app-settings-repository.ts';
+import type { LanguageModel } from 'ai';
 import { getModel, resetModel, testAIConnection } from '../ai/provider.ts';
 import { DocumentChat } from './ai/document-chat.ts';
 import { documentContentText } from './ai/document-content.ts';
@@ -54,6 +55,15 @@ export class Runtime {
   private _chatMessages: ChatMessageRepository | null = null;
   private _appSettings: AppSettingsRepository | null = null;
 
+  // AI domain objects, built synchronously from the current LanguageModel.
+  // The model is resolved in bootstrap (and re-resolved on settings save),
+  // then the classes are constructed from it — mirroring how repositories
+  // are built from the Turso client. Components consume these instances only.
+  private _model: LanguageModel | null = null;
+  private _converter: Converter | null = null;
+  private _analyzer: Analyzer | null = null;
+  private _documentChat: DocumentChat | null = null;
+
   // ── initialization (application-scoped, idempotent) ──
 
   async init(): Promise<void> {
@@ -71,6 +81,7 @@ export class Runtime {
       if (this._settings.tursoUrl && this._settings.tursoToken) {
         await this._connect();
       }
+      await this._rebuildAI();
     } catch {
       // bootstrap failure must not block app startup
     }
@@ -177,6 +188,39 @@ export class Runtime {
     return this._chatMessages;
   }
 
+  // ── AI domain objects ──
+
+  private async _rebuildAI(): Promise<void> {
+    if (!this._settings) return;
+    resetModel();
+    this._model = await getModel(this._settings);
+    this._buildAI();
+  }
+
+  private _buildAI(): void {
+    if (!this._model || !this._settings) {
+      throw new Error('AI model is not configured. Set it up in Settings first.');
+    }
+    this._converter = new Converter({ model: this._model, prompt: this._settings.improvePrompt });
+    this._analyzer = new Analyzer({ model: this._model, prompt: this._settings.analysisPrompt });
+    this._documentChat = new DocumentChat({ model: this._model, prompt: this._settings.chatPrompt });
+  }
+
+  get converter(): Converter {
+    if (!this._converter) this._buildAI();
+    return this._converter!;
+  }
+
+  get analyzer(): Analyzer {
+    if (!this._analyzer) this._buildAI();
+    return this._analyzer!;
+  }
+
+  get documentChat(): DocumentChat {
+    if (!this._documentChat) this._buildAI();
+    return this._documentChat!;
+  }
+
   // ── settings ──
 
   async getSettings(): Promise<AppSettings> {
@@ -190,7 +234,7 @@ export class Runtime {
     if (!this._settingsStore) this._settingsStore = new Settings(null, null);
     this._settings = settings;
     await this._settingsStore.save(settings);
-    resetModel();
+    await this._rebuildAI();
     const ok = await this._connect();
     if (ok) {
       // persist prompts into the cloud app-settings record now that we are connected
@@ -208,6 +252,8 @@ export class Runtime {
       actionItems: this.actionItems,
       categories: this.categories,
       getSettings: () => this.getSettings(),
+      converter: this.converter,
+      analyzer: this.analyzer,
     };
   }
 
@@ -220,15 +266,16 @@ export class Runtime {
 
   // ── namespaces ──
 
-  ai = {
-    getModel: (settings: AppSettings) => getModel(settings),
-    resetModel,
-    testAIConnection: (settings: AppSettings) => testAIConnection(settings),
-    DocumentChat,
-    documentContentText,
-    Converter,
-    Analyzer,
-  };
+  get ai() {
+    return {
+      resetModel,
+      testAIConnection: (settings: AppSettings) => testAIConnection(settings),
+      converter: this.converter,
+      analyzer: this.analyzer,
+      documentChat: this.documentChat,
+      documentContentText,
+    };
+  }
 
   services = {
     processQueue: (docIds?: string[], onProgress?: QueueCallback) =>

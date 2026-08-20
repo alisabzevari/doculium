@@ -120,9 +120,7 @@ export class DocumentChatComponent extends LitElement {
     this._save('user', text);
 
     try {
-      const settings = await runtime.getSettings();
-      const model = await runtime.ai.getModel(settings);
-      const chat = new runtime.ai.DocumentChat({ model, prompt: settings.chatPrompt });
+      const chat = runtime.ai.documentChat;
       this.toolInProgress = '';
       const result = await chat.chat(this.document, this.conversation, {
         tools: this._tools(),

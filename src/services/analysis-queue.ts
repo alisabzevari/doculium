@@ -1,9 +1,8 @@
-import { getModel } from '../ai/provider.ts';
 import type { AnalysisResult } from '../domain/model/analysis-result.ts';
 import type { Markdown } from '../domain/model/markdown.ts';
 import { documentContentText } from '../domain/ai/document-content.ts';
-import { Converter } from '../domain/ai/converter.ts';
-import { Analyzer } from '../domain/ai/analyzer.ts';
+import type { Converter } from '../domain/ai/converter.ts';
+import type { Analyzer } from '../domain/ai/analyzer.ts';
 import { v4 as uuid } from 'uuid';
 import type { AppSettings } from '../db/settings.ts';
 import { getStorageProvider } from './storage/registry.ts';
@@ -20,6 +19,8 @@ export interface AnalysisQueueDeps {
   actionItems: ActionItemRepository;
   categories: CategoryRepository;
   getSettings: () => Promise<AppSettings>;
+  converter: Converter;
+  analyzer: Analyzer;
 }
 
 function dateFromResult(r: AnalysisResult): string {
@@ -66,13 +67,11 @@ export async function processQueue(
 
     try {
       const settings = await deps.getSettings();
-      const model = await getModel(settings);
 
       let text = documentContentText(doc);
       if (text && text !== '[No extractable text]') {
         try {
-          const converter = new Converter({ model, prompt: settings.improvePrompt });
-          const improved = await converter.convertToMarkdown(text);
+          const improved = await deps.converter.convertToMarkdown(text);
           if (improved) {
             text = improved;
             await documents.updateDocument(doc.id, { markdown: text, status: 'converted' });
@@ -84,8 +83,7 @@ export async function processQueue(
 
       const allCategories = await categories.getAllCategories();
       const validCategoryNames = allCategories.map(c => c.name);
-      const analyzer = new Analyzer({ model, prompt: settings.analysisPrompt });
-      const result = await analyzer.analyze(text as Markdown, allCategories);
+      const result = await deps.analyzer.analyze(text as Markdown, allCategories);
 
       const category = validCategoryNames.includes(result.category) ? result.category : 'Misc';
 
