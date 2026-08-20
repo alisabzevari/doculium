@@ -6,24 +6,7 @@ import { join } from 'path';
 
 export default defineConfig({
   base: '/doculium/',
-  optimizeDeps: {
-    exclude: ['@mlc-ai/web-llm'],
-  },
   plugins: [
-    {
-      name: 'cross-origin-headers',
-      configureServer: (server) => {
-        server.middlewares.use((req, res, next) => {
-          const url = req.url || '';
-          if (url.startsWith('/@vite/') || url.startsWith('/doculium/@vite/') || url === '/') {
-            return next();
-          }
-          res.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
-          res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
-          next();
-        });
-      },
-    },
     {
       name: 'serve-pdfjs-assets',
       apply: 'serve',
@@ -71,7 +54,7 @@ export default defineConfig({
       filename: 'sw.ts',
       registerType: 'prompt',
       scope: '/doculium/',
-      includeAssets: ['icons/*.svg', 'logo.png'],
+      includeAssets: ['logo.png'],
       manifest: {
         name: 'Doculium',
         short_name: 'Doculium',
@@ -115,7 +98,6 @@ export default defineConfig({
       output: {
         manualChunks: {
           pdfjs: ['pdfjs-dist'],
-          webllm: ['@mlc-ai/web-llm'],
         },
       },
     },

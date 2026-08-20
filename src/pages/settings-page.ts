@@ -1,18 +1,10 @@
 import { LitElement, html } from 'lit';
 import { customElement, state, query } from 'lit/decorators.js';
-import { getSettings, saveSettings, type AppSettings } from '../db/config-store.ts';
-import { db } from '../db/schema.ts';
-import { resetProvider, testConnection, getAIProvider } from '../ai/analyzer.ts';
-import { initTurso, getLastError, pushSettingsNow, isTursoConnected, autoPullAll, startPeriodicSync } from '../db/turso-sync.ts';
-import type { Category } from '../db/schema.ts';
-import type { LocalProvider } from '../ai/local.ts';
+import { runtime } from '../domain/runtime.ts';
+import type { AppSettings, Category, CategoryId, StorageConfig } from '../domain/runtime.ts';
 import { v4 as uuid } from 'uuid';
 import { type ToastNotification } from '../components/toast-notification.ts';
 import QRCode from 'qrcode';
-import { buildShareUrl } from '../utils/share-config.ts';
-import { getStorageProvider, getStorageConfig, saveStorageConfig, resetStorageProvider, recreateStorageProvider } from '../services/storage/registry.ts';
-import type { StorageConfig } from '../services/storage/types.ts';
-import { DropboxStorageProvider } from '../services/storage/dropbox.ts';
 
 @customElement('settings-page')
 export class SettingsPage extends LitElement {
@@ -21,13 +13,9 @@ export class SettingsPage extends LitElement {
   @state() private categories: Category[] = [];
   @state() private connectionStatus = '';
   @state() private syncStatus = '';
-  @state() private syncProgress: { phase: string; current: number; total: number } | null = null;
   @state() private newCategoryName = '';
   @state() private activeTab = 'ai';
   @state() private folderName: string | null = null;
-  @state() private downloadProgress = '';
-  @state() private downloadPercent = 0;
-  @state() private downloadStatus: '' | 'downloading' | 'done' | 'error' = '';
   @state() private shareQrDataUrl = '';
   @state() private storageConfig: StorageConfig = { type: 'local' };
   @state() private storageReady = false;
@@ -42,15 +30,19 @@ export class SettingsPage extends LitElement {
 
   async connectedCallback() {
     super.connectedCallback();
-    this.settings = await getSettings();
+    this.settings = await runtime.getSettings();
     document.documentElement.setAttribute('data-theme', this.settings.theme);
-    this.categories = await db.categories.toArray();
-    this.syncStatus = isTursoConnected() ? '✅ Cloud connected' : '';
+    try {
+      this.categories = await runtime.categories.getAllCategories();
+    } catch {
+      this.categories = [];
+    }
+    this.syncStatus = runtime.isConnected() ? '✅ Cloud connected' : '';
 
-    this.storageConfig = getStorageConfig();
+    this.storageConfig = runtime.storage.getStorageConfig();
     this.dropboxAppKeyInput = this.storageConfig.dropboxAppKey || '';
 
-    const provider = await getStorageProvider();
+    const provider = await runtime.storage.getStorageProvider();
     this.storageReady = await provider.isReady();
     if (this.storageConfig.type === 'local' && 'pickDirectory' in provider) {
       const localProvider = provider as any;
@@ -69,11 +61,11 @@ export class SettingsPage extends LitElement {
   private async _handleDropboxCallback(code: string) {
     this.dropboxConnecting = true;
     try {
-      const provider = await getStorageProvider();
+      const provider = await runtime.storage.getStorageProvider();
       const redirectUri = `${window.location.origin}${import.meta.env.BASE_URL}settings`;
-      const dropboxProvider = provider as DropboxStorageProvider;
+      const dropboxProvider = provider as InstanceType<typeof runtime.storage.DropboxStorageProvider>;
       await dropboxProvider.handleAuthRedirect(code, this.storageConfig.dropboxAppKey!, redirectUri);
-      this.storageConfig = getStorageConfig();
+      this.storageConfig = runtime.storage.getStorageConfig();
       this.folderName = this.storageConfig.dropboxAccountName || null;
       this.storageReady = true;
       this.dropboxConnecting = false;
@@ -92,13 +84,10 @@ export class SettingsPage extends LitElement {
 
   private async save() {
     if (!this.settings) return;
-    await saveSettings(this.settings);
-    resetProvider();
-    const wasConnected = isTursoConnected();
-    const ok = await initTurso(this.settings.tursoUrl, this.settings.tursoToken);
+    const wasConnected = runtime.isConnected();
+    const ok = await runtime.saveSettings(this.settings);
     if (ok) {
-      await autoPullAll();
-      startPeriodicSync();
+      this.categories = await runtime.categories.getAllCategories();
       this.syncStatus = '✅ Cloud connected';
     } else if (wasConnected) {
       this.syncStatus = '❌ Cloud disconnected';
@@ -109,9 +98,10 @@ export class SettingsPage extends LitElement {
   }
 
   private async testAI() {
+    if (!this.settings) return;
     this.connectionStatus = 'Testing...';
     await this.save();
-    const ok = await testConnection();
+    const ok = await runtime.ai.testAIConnection(this.settings);
     this.connectionStatus = ok ? '✅ Connection successful!' : '❌ Connection failed';
   }
 
@@ -119,27 +109,26 @@ export class SettingsPage extends LitElement {
     if (!this.settings) return;
     this.syncStatus = 'Connecting...';
     await this.save();
-    const ok = await initTurso(this.settings.tursoUrl, this.settings.tursoToken);
-    this.syncStatus = ok ? '✅ Turso connected' : `❌ ${getLastError()}`;
+    const ok = await runtime.connect();
+    this.syncStatus = ok ? '✅ Turso connected' : `❌ ${runtime.getLastError()}`;
   }
 
   private async sync() {
     if (!this.settings) return;
     this.syncStatus = 'Syncing...';
-    this.syncProgress = null;
     await this.save();
-    if (!isTursoConnected()) {
-      const ok = await initTurso(this.settings.tursoUrl, this.settings.tursoToken);
+    if (!runtime.isConnected()) {
+      const ok = await runtime.connect();
       if (!ok) {
-        this.syncStatus = `❌ ${getLastError()}`;
+        this.syncStatus = `❌ ${runtime.getLastError()}`;
         return;
       }
     }
     try {
-      await autoPullAll();
-      this.syncStatus = '✅ Synced from cloud';
+      this.categories = await runtime.categories.getAllCategories();
+      this.syncStatus = '✅ Cloud connected';
     } catch {
-      this.syncStatus = `❌ ${getLastError()}`;
+      this.syncStatus = `❌ ${runtime.getLastError()}`;
     }
   }
 
@@ -147,42 +136,34 @@ export class SettingsPage extends LitElement {
     const name = this.newCategoryName.trim();
     if (!name) return;
     const cat: Category = {
-      id: uuid(),
+      id: runtime.util.brandId<CategoryId>(uuid()),
       name,
       icon: '📄',
       color: 'ghost',
       isBuiltIn: false,
       order: this.categories.length,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
+      createdAt: Temporal.Now.instant(),
+      updatedAt: Temporal.Now.instant(),
     };
-    await db.categories.add(cat);
+    await runtime.categories.addCategory(cat);
     this.categories = [...this.categories, cat];
     this.newCategoryName = '';
-    if (isTursoConnected()) {
-      await pushSettingsNow();
-    }
   }
 
-  private async removeCategory(id: string) {
-    const now = new Date().toISOString();
-    await db.pendingDeletions.add({ id: `cat-${id}`, tableName: 'categories', recordId: id, createdAt: now });
-    await db.categories.delete(id);
+  private async removeCategory(id: CategoryId) {
+    await runtime.categories.deleteCategory(id);
     this.categories = this.categories.filter(c => c.id !== id);
-    if (isTursoConnected()) {
-      await pushSettingsNow();
-    }
   }
 
   private async _selectLocalFolder() {
-    saveStorageConfig({ ...this.storageConfig, type: 'local' });
-    resetStorageProvider();
-    const provider = await getStorageProvider() as any;
+    runtime.storage.saveStorageConfig({ ...this.storageConfig, type: 'local' });
+    runtime.storage.resetStorageProvider();
+    const provider = await runtime.storage.getStorageProvider() as any;
     if (provider.pickDirectory) {
       const result = await provider.pickDirectory();
       if (result) {
         this.folderName = result.name;
-        this.storageConfig = getStorageConfig();
+        this.storageConfig = runtime.storage.getStorageConfig();
         this.storageReady = true;
       }
     }
@@ -191,19 +172,19 @@ export class SettingsPage extends LitElement {
   private async _selectStorageType(e: Event) {
     const type = (e.target as HTMLSelectElement).value as 'local' | 'dropbox';
     this.storageConfig = { ...this.storageConfig, type };
-    saveStorageConfig(this.storageConfig);
-    resetStorageProvider();
+    runtime.storage.saveStorageConfig(this.storageConfig);
+    runtime.storage.resetStorageProvider();
     this.storageReady = false;
     this.dropboxError = '';
     if (type === 'local') {
-      const provider = await getStorageProvider() as any;
+      const provider = await runtime.storage.getStorageProvider() as any;
       if (provider.getDirectoryName) {
         this.folderName = provider.getDirectoryName();
       }
-      this.storageReady = await getStorageProvider().then(p => p.isReady());
+      this.storageReady = await runtime.storage.getStorageProvider().then(p => p.isReady());
     } else {
       this.folderName = this.storageConfig.dropboxAccountName || null;
-      this.storageReady = await getStorageProvider().then(p => p.isReady());
+      this.storageReady = await runtime.storage.getStorageProvider().then(p => p.isReady());
     }
   }
 
@@ -216,12 +197,12 @@ export class SettingsPage extends LitElement {
     this.dropboxError = '';
     this.dropboxConnecting = true;
 
-    saveStorageConfig({ ...this.storageConfig, dropboxAppKey: appKey });
-    this.storageConfig = getStorageConfig();
-    resetStorageProvider();
+    runtime.storage.saveStorageConfig({ ...this.storageConfig, dropboxAppKey: appKey });
+    this.storageConfig = runtime.storage.getStorageConfig();
+    runtime.storage.resetStorageProvider();
 
     try {
-      const provider = await getStorageProvider() as DropboxStorageProvider;
+      const provider = await runtime.storage.getStorageProvider() as InstanceType<typeof runtime.storage.DropboxStorageProvider>;
       const redirectUri = `${window.location.origin}${import.meta.env.BASE_URL}settings`;
       const authUrl = await provider.getAuthUrl(appKey, redirectUri);
       window.location.href = authUrl;
@@ -240,8 +221,8 @@ export class SettingsPage extends LitElement {
       dropboxAccountName: undefined,
       dropboxPath: undefined,
     };
-    saveStorageConfig(this.storageConfig);
-    resetStorageProvider();
+    runtime.storage.saveStorageConfig(this.storageConfig);
+    runtime.storage.resetStorageProvider();
     this.folderName = null;
     this.storageReady = false;
     this.toast?.show('Disconnected from Dropbox');
@@ -266,7 +247,7 @@ export class SettingsPage extends LitElement {
     this.folderBrowserLoading = true;
     this.folderBrowserPath = relPath;
     try {
-      const provider = await getStorageProvider() as DropboxStorageProvider;
+      const provider = await runtime.storage.getStorageProvider() as InstanceType<typeof runtime.storage.DropboxStorageProvider>;
       this.folderBrowserFolders = await provider.listFolders(relPath);
     } catch {
       this.folderBrowserFolders = [];
@@ -281,65 +262,25 @@ export class SettingsPage extends LitElement {
   private async _selectDropboxFolder() {
     const path = this.folderBrowserPath || '';
     this.storageConfig = { ...this.storageConfig, dropboxPath: path };
-    saveStorageConfig(this.storageConfig);
-    resetStorageProvider();
-    await getStorageProvider();
+    runtime.storage.saveStorageConfig(this.storageConfig);
+    runtime.storage.resetStorageProvider();
+    await runtime.storage.getStorageProvider();
     this.showFolderBrowser = false;
     this._updateFolderName();
     this.storageReady = true;
     this.toast?.show(`Dropbox folder set to ${path || '(root)'}`);
   }
 
-  private async _downloadLocalModel() {
-    if (!this.settings) return;
-    this.downloadStatus = 'downloading';
-    this.downloadProgress = 'Starting download...';
-    this.requestUpdate();
-
-    await this.save();
-
-    try {
-      const provider = await getAIProvider() as LocalProvider;
-      const modelId = this.settings.aiProvider.model || 'qwen2.5-1.5b';
-      await provider.downloadModel(modelId, (progress) => {
-        this.downloadPercent = progress;
-        this.downloadProgress = `${(progress * 100).toFixed(1)}%`;
-        this.requestUpdate();
-      });
-      this.downloadStatus = 'done';
-      this.downloadPercent = 1;
-      this.downloadProgress = 'Model ready!';
-    } catch (err: any) {
-      this.downloadStatus = 'error';
-      this.downloadProgress = err.message || 'Download failed';
-    }
-  }
-
-  private async _clearModelCache() {
-    if (!this.settings) return;
-    const keys = await caches.keys();
-    await Promise.all(keys.filter(k => k.startsWith('webllm') || k.includes('mlc') || k.includes('web-llm')).map(k => caches.delete(k)));
-    const provider = await getAIProvider() as LocalProvider | null;
-    if (provider && 'unload' in provider) {
-      await (provider as any).unload?.();
-    }
-    resetProvider();
-    this.downloadStatus = '';
-    this.downloadProgress = 'Cache cleared.';
-    this.toast?.show('Model cache cleared');
-  }
-
   private async _generateShareQr() {
     if (!this.settings) return;
     const config = {
-      aiType: this.settings.aiProvider.type,
       aiBaseUrl: this.settings.aiProvider.baseUrl,
       aiApiKey: this.settings.aiProvider.apiKey,
       aiModel: this.settings.aiProvider.model,
       tursoUrl: this.settings.tursoUrl,
       tursoToken: this.settings.tursoToken,
     };
-    const url = buildShareUrl(config);
+    const url = runtime.util.buildShareUrl(config);
     try {
       this.shareQrDataUrl = await QRCode.toDataURL(url, { width: 256, margin: 2 });
     } catch {
@@ -384,92 +325,23 @@ export class SettingsPage extends LitElement {
         ${this.activeTab === 'ai' ? html`
           <div class="bg-base-200 p-4 space-y-4">
             <div>
-              <label class="label">Provider Type</label>
-              <select class="select w-full" .value=${this.settings.aiProvider.type}
-                @change=${(e: Event) => {
-                  this.settings = this.settings ? { ...this.settings, aiProvider: { ...this.settings.aiProvider, type: (e.target as HTMLSelectElement).value as any } } : null;
-                }}>
-                <option value="openai-compatible">OpenAI Compatible</option>
-                <option value="local">Local AI (WebLLM)</option>
-              </select>
+              <label class="label">Base URL</label>
+              <input class="input w-full" type="url" .value=${this.settings.aiProvider.baseUrl}
+                @change=${(e: Event) => { const v = (e.target as HTMLInputElement).value; this.settings = this.settings ? { ...this.settings, aiProvider: { ...this.settings.aiProvider, baseUrl: v } } : null; }}
+                placeholder="https://api.openai.com" />
+              <p class="text-xs opacity-50 mt-1">For Ollama: http://localhost:11434</p>
             </div>
-
-            ${this.settings.aiProvider.type === 'local' ? html`
-              <div>
-                <label class="label">Local Model</label>
-                <select class="select w-full" .value=${this.settings.aiProvider.model}
-                  @change=${(e: Event) => {
-                    const v = (e.target as HTMLSelectElement).value;
-                    this.settings = this.settings ? { ...this.settings, aiProvider: { ...this.settings.aiProvider, model: v } } : null;
-                  }}>
-                  <optgroup label="Fast (low VRAM)">
-                    <option value="SmolLM2-360M-Instruct-q4f16_1-MLC">SmolLM2 360M (~376 MB VRAM)</option>
-                    <option value="Llama-3.2-1B-Instruct-q4f16_1-MLC">Llama 3.2 1B (~879 MB VRAM)</option>
-                    <option value="Qwen2.5-0.5B-Instruct-q4f16_1-MLC">Qwen 2.5 0.5B (~945 MB VRAM)</option>
-                  </optgroup>
-                  <optgroup label="Balanced">
-                    <option value="Qwen2.5-1.5B-Instruct-q4f16_1-MLC">Qwen 2.5 1.5B (~1.6 GB VRAM)</option>
-                    <option value="Llama-3.2-3B-Instruct-q4f16_1-MLC">Llama 3.2 3B (~2.3 GB VRAM)</option>
-                    <option value="Qwen2.5-3B-Instruct-q4f16_1-MLC">Qwen 2.5 3B (~2.5 GB VRAM)</option>
-                  </optgroup>
-                  <optgroup label="High-end (8GB+ VRAM)">
-                    <option value="Qwen2.5-7B-Instruct-q4f16_1-MLC">Qwen 2.5 7B (~5.1 GB VRAM)</option>
-                    <option value="Llama-3.1-8B-Instruct-q4f16_1-MLC">Llama 3.1 8B (~5 GB VRAM)</option>
-                  </optgroup>
-                </select>
-                <p class="text-xs opacity-50 mt-1">Requires WebGPU (Chrome/Edge).</p>
-              </div>
-              <div class="flex items-center gap-2">
-                <span class="text-xs">WebGPU:</span>
-                ${'gpu' in navigator && navigator.gpu ? html`
-                  <span class="badge badge-success badge-sm">Available</span>
-                ` : html`
-                  <span class="badge badge-error badge-sm">Not available</span>
-                `}
-              </div>
-              <div class="space-y-2">
-                <button class="btn btn-primary btn-sm" ?disabled=${this.downloadStatus === 'downloading' || !('gpu' in navigator && navigator.gpu)} @click=${this._downloadLocalModel}>
-                  ${this.downloadStatus === 'downloading' ? html`<span class="loading loading-spinner loading-xs"></span>` : ''}
-                  ${this.downloadStatus === 'done' ? 'Re-download Model' : this.downloadStatus === 'downloading' ? 'Downloading...' : 'Download Model'}
-                </button>
-                ${this.downloadStatus === 'downloading' ? html`
-                  <progress class="progress progress-primary w-full" value="${Math.round(this.downloadPercent * 100)}" max="100"></progress>
-                ` : ''}
-                ${this.downloadProgress ? html`
-                  <p class="text-xs opacity-70">${this.downloadProgress}</p>
-                ` : ''}
-                ${this.downloadStatus === 'done' ? html`
-                  <p class="text-xs text-success">Model cached and ready to use.</p>
-                ` : ''}
-                ${this.downloadStatus === 'error' ? html`
-                  <p class="text-xs text-error">${this.downloadProgress}</p>
-                ` : ''}
-              </div>
-              <div class="flex gap-2">
-                ${this.downloadStatus === 'done' ? html`
-                  <button class="btn btn-ghost btn-xs" @click=${this._clearModelCache}>Clear Cache</button>
-                ` : ''}
-              </div>
-            ` : html`
-              <div>
-                <label class="label">Base URL</label>
-                <input class="input w-full" type="url" .value=${this.settings.aiProvider.baseUrl}
-                  @change=${(e: Event) => { const v = (e.target as HTMLInputElement).value; this.settings = this.settings ? { ...this.settings, aiProvider: { ...this.settings.aiProvider, baseUrl: v } } : null; }}
-                  placeholder="https://api.openai.com" />
-                <p class="text-xs opacity-50 mt-1">For Ollama: http://localhost:11434</p>
-              </div>
-              <div>
-                <label class="label">API Key</label>
-                <input class="input w-full" type="password" .value=${this.settings.aiProvider.apiKey}
-                  @change=${(e: Event) => { const v = (e.target as HTMLInputElement).value; this.settings = this.settings ? { ...this.settings, aiProvider: { ...this.settings.aiProvider, apiKey: v } } : null; }} />
-              </div>
-              <div>
-                <label class="label">Model</label>
-                <input class="input w-full" .value=${this.settings.aiProvider.model}
-                  @change=${(e: Event) => { const v = (e.target as HTMLInputElement).value; this.settings = this.settings ? { ...this.settings, aiProvider: { ...this.settings.aiProvider, model: v } } : null; }}
-                  placeholder="gpt-4o" />
-              </div>
-            `}
+            <div>
+              <label class="label">API Key</label>
+              <input class="input w-full" type="password" .value=${this.settings.aiProvider.apiKey}
+                @change=${(e: Event) => { const v = (e.target as HTMLInputElement).value; this.settings = this.settings ? { ...this.settings, aiProvider: { ...this.settings.aiProvider, apiKey: v } } : null; }} />
+            </div>
+            <div>
+              <label class="label">Model</label>
+              <input class="input w-full" .value=${this.settings.aiProvider.model}
+                @change=${(e: Event) => { const v = (e.target as HTMLInputElement).value; this.settings = this.settings ? { ...this.settings, aiProvider: { ...this.settings.aiProvider, model: v } } : null; }}
+                placeholder="gpt-4o" />
+            </div>
 
             <div class="flex gap-2 flex-wrap">
               <button class="tooltip btn btn-primary" data-tip="Save settings" @click=${this.save}>Save</button>
@@ -649,7 +521,7 @@ export class SettingsPage extends LitElement {
 
             <div class="flex items-center gap-2 mb-2">
               <span class="text-sm font-semibold">Cloud Sync</span>
-              ${isTursoConnected() ? html`
+              ${runtime.isConnected() ? html`
                 <span class="badge badge-success badge-sm">Online</span>
               ` : html`
                 <span class="badge badge-ghost badge-sm">Offline</span>
@@ -670,13 +542,7 @@ export class SettingsPage extends LitElement {
               <button class="tooltip btn btn-primary" data-tip="Save and reconnect" @click=${this.save}>Save</button>
               <button class="tooltip btn btn-ghost" data-tip="Force re-sync from cloud" @click=${this.sync}>Sync Now</button>
             </div>
-            ${this.syncProgress ? html`
-              <div class="space-y-2">
-                <progress class="progress progress-primary w-full" value="${this.syncProgress.current}" max="${Math.max(this.syncProgress.total, 1)}"></progress>
-                <p class="text-xs opacity-70">${this.syncProgress.phase} (${this.syncProgress.current}/${this.syncProgress.total})</p>
-              </div>
-            ` : ''}
-            ${this.syncStatus && !this.syncProgress ? html`<p class="text-sm">${this.syncStatus}</p>` : ''}
+            ${this.syncStatus ? html`<p class="text-sm">${this.syncStatus}</p>` : ''}
           </div>
         ` : ''}
 

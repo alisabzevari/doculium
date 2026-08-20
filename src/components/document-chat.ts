@@ -2,11 +2,12 @@ import { LitElement, html } from 'lit';
 import { customElement, property, state, query } from 'lit/decorators.js';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import { marked } from 'marked';
-import { chatWithDocument } from '../ai/analyzer.ts';
-import { getChatMessages, addChatMessage, clearChatMessages, addActionItem, markActionItemDone, getActionItemsByDocument } from '../db/document-store.ts';
+import { tool } from 'ai';
+import type { ModelMessage, ToolSet } from 'ai';
+import { z } from 'zod';
+import { runtime } from '../domain/runtime.ts';
+import type { Document, DocumentId, ChatMessageId, ActionItemId } from '../domain/runtime.ts';
 import { v4 as uuid } from 'uuid';
-import type { ToolDefinition, ToolCall, ChatMessage } from '../ai/types.ts';
-import { stripCodeFence } from '../utils/markdown.ts';
 
 marked.setOptions({ breaks: true, gfm: true });
 
@@ -15,45 +16,9 @@ interface DisplayMessage {
   content: string;
 }
 
-const TOOLS: ToolDefinition[] = [
-  {
-    name: 'add_action_item',
-    description: 'Add an action item for this document',
-    parameters: {
-      type: 'object',
-      properties: {
-        text: { type: 'string', description: 'The action item text' },
-        urgency: { type: 'string', description: 'Urgency level', enum: ['low', 'medium', 'high', 'critical'] },
-      },
-      required: ['text'],
-    },
-  },
-  {
-    name: 'mark_action_item_done',
-    description: 'Mark an action item as completed',
-    parameters: {
-      type: 'object',
-      properties: {
-        id: { type: 'string', description: 'The action item ID' },
-      },
-      required: ['id'],
-    },
-  },
-  {
-    name: 'list_action_items',
-    description: 'List all action items for this document',
-    parameters: {
-      type: 'object',
-      properties: {},
-      required: [],
-    },
-  },
-];
-
 @customElement('document-chat')
-export class DocumentChat extends LitElement {
-  @property({ attribute: false }) extractedText = '';
-  @property({ attribute: false }) documentId = '';
+export class DocumentChatComponent extends LitElement {
+  @property({ attribute: false }) document: Document | null = null;
   @state() private messages: DisplayMessage[] = [];
   @state() private loading = false;
   @state() private input = '';
@@ -61,27 +26,32 @@ export class DocumentChat extends LitElement {
 
   @query('.chat-input') inputEl!: HTMLInputElement;
 
-  private conversation: ChatMessage[] = [];
+  private conversation: ModelMessage[] = [];
+  private toolsRan = false;
 
   createRenderRoot() { return this; }
 
   async connectedCallback() {
     super.connectedCallback();
-    if (this.documentId) {
-      const stored = await getChatMessages(this.documentId);
-      this.messages = stored.map(m => ({ role: m.role, content: m.content }));
-      this.conversation = stored.map(m => ({ role: m.role, content: m.content }));
+    if (this.document) {
+      try {
+        const stored = await runtime.chatMessages.getChatMessages(this.document.id);
+        this.messages = stored.map(m => ({ role: m.role, content: m.content }));
+        this.conversation = stored.map(m => ({ role: m.role, content: m.content }));
+      } catch {
+        // not connected — no stored chat available
+      }
       await this.updateComplete;
       this._scrollDown();
     }
   }
 
   private async _save(role: 'user' | 'assistant', content: string) {
-    if (!this.documentId) return;
-    const now = new Date().toISOString();
-    await addChatMessage({
-      id: uuid(),
-      documentId: this.documentId,
+    if (!this.document) return;
+    const now = Temporal.Now.instant();
+    await runtime.chatMessages.addChatMessage({
+      id: runtime.util.brandId<ChatMessageId>(uuid()),
+      documentId: this.document.id,
       role,
       content,
       createdAt: now,
@@ -89,87 +59,85 @@ export class DocumentChat extends LitElement {
     });
   }
 
-  private async _executeTool(toolCall: ToolCall): Promise<string> {
-    switch (toolCall.name) {
-      case 'add_action_item': {
-        const text = String(toolCall.arguments.text || '');
-        const urgency = (toolCall.arguments.urgency as string) || 'medium';
-        const valid = ['low', 'medium', 'high', 'critical'].includes(urgency) ? urgency : 'medium';
-        const now = new Date().toISOString();
-        await addActionItem({
-          id: uuid(),
-          documentId: this.documentId,
-          text,
-          urgency: valid as any,
-          completed: false,
-          completedAt: null,
-          createdAt: now,
-          updatedAt: now,
-          dueDate: null,
-        });
-        return JSON.stringify({ success: true });
-      }
-      case 'mark_action_item_done': {
-        const id = String(toolCall.arguments.id || '');
-        await markActionItemDone(id);
-        return JSON.stringify({ success: true });
-      }
-      case 'list_action_items': {
-        const items = await getActionItemsByDocument(this.documentId);
-        return JSON.stringify(items.map(i => ({ id: i.id, text: i.text, urgency: i.urgency, completed: i.completed })));
-      }
-      default:
-        return JSON.stringify({ success: false, error: `Unknown tool: ${toolCall.name}` });
-    }
+  private _tools(): ToolSet {
+    const documentId = this.document?.id ?? runtime.util.brandId<DocumentId>('');
+    return {
+      add_action_item: tool({
+        description: 'Add an action item for this document',
+        inputSchema: z.object({
+          text: z.string().describe('The action item text'),
+          urgency: z.enum(['low', 'medium', 'high', 'critical']).optional(),
+        }),
+        execute: async ({ text, urgency }) => {
+          this.toolsRan = true;
+          const now = Temporal.Now.instant();
+          await runtime.actionItems.addActionItem({
+            id: runtime.util.brandId<ActionItemId>(uuid()),
+            documentId,
+            text,
+            urgency: urgency ?? 'medium',
+            completed: false,
+            completedAt: null,
+            createdAt: now,
+            updatedAt: now,
+            dueDate: null,
+          });
+          return { success: true };
+        },
+      }),
+      mark_action_item_done: tool({
+        description: 'Mark an action item as completed',
+        inputSchema: z.object({
+          id: z.string().describe('The action item ID'),
+        }),
+        execute: async ({ id }) => {
+          this.toolsRan = true;
+          await runtime.actionItems.markActionItemDone(runtime.util.brandId<ActionItemId>(id));
+          return { success: true };
+        },
+      }),
+      list_action_items: tool({
+        description: 'List all action items for this document',
+        inputSchema: z.object({}),
+        execute: async () => {
+          this.toolsRan = true;
+          const items = await runtime.actionItems.getActionItemsByDocument(documentId);
+          return items.map(i => ({ id: i.id, text: i.text, urgency: i.urgency, completed: i.completed }));
+        },
+      }),
+    };
   }
 
   private async _send() {
     const text = this.input.trim();
-    if (!text || this.loading) return;
+    if (!text || this.loading || !this.document) return;
 
     this.input = '';
+    this.toolsRan = false;
     this.conversation.push({ role: 'user', content: text });
     this.messages = [...this.messages, { role: 'user', content: text }];
     this.loading = true;
     this._save('user', text);
 
     try {
-      let response = await chatWithDocument(this.extractedText, this.conversation, TOOLS);
-      let iterations = 0;
-      const MAX_ITERATIONS = 10;
-
-      while (response.toolCalls && response.toolCalls.length > 0 && iterations < MAX_ITERATIONS) {
-        iterations++;
-        this.toolInProgress = `Using tools...`;
-
-        this.conversation.push({
-          role: 'assistant',
-          content: response.content || '',
-          tool_calls: response.toolCalls,
-        });
-
-        for (const tc of response.toolCalls) {
-          const result = await this._executeTool(tc);
-          this.conversation.push({
-            role: 'tool',
-            content: result,
-            tool_call_id: tc.id,
-          });
-        }
-
-        response = await chatWithDocument(this.extractedText, this.conversation, TOOLS);
-      }
-
+      const chat = runtime.ai.documentChat;
       this.toolInProgress = '';
+      const result = await chat.chat(this.document, this.conversation, {
+        tools: this._tools(),
+      });
 
-      if (iterations > 0) {
+      if (this.toolsRan) {
         this.dispatchEvent(new CustomEvent('action-items-changed', { bubbles: true, composed: true }));
       }
 
-      if (response.content) {
-        this.conversation.push({ role: 'assistant', content: response.content });
-        this.messages = [...this.messages, { role: 'assistant', content: response.content }];
-        this._save('assistant', response.content);
+      if (result.text) {
+        this.conversation.push({ role: 'assistant', content: result.text });
+        this.messages = [...this.messages, { role: 'assistant', content: result.text }];
+        this._save('assistant', result.text);
+      } else if (this.toolsRan) {
+        this.conversation.push({ role: 'assistant', content: 'Done. What else?' });
+        this.messages = [...this.messages, { role: 'assistant', content: 'Done. What else?' }];
+        this._save('assistant', 'Done. What else?');
       }
     } catch (err: any) {
       const errorMsg = `Error: ${err.message}`;
@@ -177,6 +145,7 @@ export class DocumentChat extends LitElement {
       this._save('assistant', errorMsg);
     }
     this.loading = false;
+    this.toolInProgress = '';
 
     await this.updateComplete;
     this._scrollDown();
@@ -184,8 +153,8 @@ export class DocumentChat extends LitElement {
   }
 
   private async _clear() {
-    if (!this.documentId) return;
-    await clearChatMessages(this.documentId);
+    if (!this.document) return;
+    await runtime.chatMessages.clearChatMessages(this.document.id);
     this.messages = [];
     this.conversation = [];
   }
@@ -204,14 +173,14 @@ export class DocumentChat extends LitElement {
 
   private _renderMarkdown(text: string): string {
     try {
-      return marked.parse(stripCodeFence(text)) as string;
+      return marked.parse(runtime.util.stripCodeFence(text)) as string;
     } catch {
       return text;
     }
   }
 
   render() {
-    if (!this.extractedText) {
+    if (this.document && !runtime.ai.documentContentText(this.document)) {
       return html`<div class="flex items-center justify-center p-8 text-sm opacity-50">Document text not available for chat.</div>`;
     }
 

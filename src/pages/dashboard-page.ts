@@ -1,9 +1,7 @@
 import { LitElement, html } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
-import { getPendingActionItems, getStats, getRecentDocuments } from '../db/document-store.ts';
-import type { ActionItem, Document } from '../db/schema.ts';
-import { getStorageProvider, getStorageConfig } from '../services/storage/registry.ts';
-import { scanAndImport, scanAndImportRoot, type ScanProgress } from '../services/bulk-import.ts';
+import { runtime } from '../domain/runtime.ts';
+import type { ActionItem, Document, ScanProgress } from '../domain/runtime.ts';
 
 @customElement('dashboard-page')
 export class DashboardPage extends LitElement {
@@ -18,21 +16,27 @@ export class DashboardPage extends LitElement {
 
  async connectedCallback() {
   super.connectedCallback();
-  const config = getStorageConfig();
+  const config = runtime.storage.getStorageConfig();
   this.folderName = config.type === 'local' ? config.localFolderName || null : 'Dropbox';
-  const provider = await getStorageProvider();
+  const provider = await runtime.storage.getStorageProvider();
   this.noFolder = !(await provider.isReady());
   await this._refresh();
  }
 
- private async _refresh() {
-  this.stats = await getStats();
-  this.actionItems = await getPendingActionItems();
-  this.recentDocs = await getRecentDocuments(6);
- }
+  private async _refresh() {
+    try {
+      this.stats = await runtime.documents.getStats();
+      this.actionItems = await runtime.actionItems.getPendingActionItems();
+      this.recentDocs = await runtime.documents.getRecentDocuments(6);
+    } catch {
+      this.stats = { docs: 0, analyzed: 0, pending: 0, urgent: 0 };
+      this.actionItems = [];
+      this.recentDocs = [];
+    }
+  }
 
   async startScan() {
-    const provider = await getStorageProvider();
+    const provider = await runtime.storage.getStorageProvider();
     if (!(await provider.isReady())) {
       this.noFolder = true;
       return;
@@ -40,7 +44,7 @@ export class DashboardPage extends LitElement {
     this.scanning = true;
     this.scanProgress = null;
     try {
-      const result = await scanAndImport((p) => {
+      const result = await runtime.services.scanAndImport((p) => {
         this.scanProgress = { ...p };
         this.requestUpdate();
       });
@@ -51,7 +55,7 @@ export class DashboardPage extends LitElement {
   }
 
   async startQuickScan() {
-    const provider = await getStorageProvider();
+    const provider = await runtime.storage.getStorageProvider();
     if (!(await provider.isReady())) {
       this.noFolder = true;
       return;
@@ -59,7 +63,7 @@ export class DashboardPage extends LitElement {
     this.scanning = true;
     this.scanProgress = null;
     try {
-      const result = await scanAndImportRoot((p) => {
+      const result = await runtime.services.scanAndImportRoot((p) => {
         this.scanProgress = { ...p };
         this.requestUpdate();
       });

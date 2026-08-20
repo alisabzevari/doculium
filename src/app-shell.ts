@@ -1,8 +1,7 @@
 import { LitElement, html } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { Router } from "@lit-labs/router";
-import { getStats } from "./db/document-store.ts";
-import { seedCategories, getSettings } from "./db/config-store.ts";
+import { runtime } from "./domain/runtime.ts";
 import { registerSW } from "virtual:pwa-register";
 
 @customElement("app-shell")
@@ -29,10 +28,10 @@ export class AppShell extends LitElement {
   async connectedCallback() {
     super.connectedCallback();
 
-    const settings = await getSettings();
-    document.documentElement.setAttribute("data-theme", settings.theme);
+    await runtime.init();
 
-    await seedCategories();
+    const settings = await runtime.getSettings();
+    document.documentElement.setAttribute("data-theme", settings.theme);
 
     this._refreshUrgent();
 
@@ -59,8 +58,12 @@ export class AppShell extends LitElement {
   }
 
   private async _refreshUrgent() {
-    const stats = await getStats();
-    this.urgentCount = stats.urgent;
+    try {
+      const stats = await runtime.documents.getStats();
+      this.urgentCount = stats.urgent;
+    } catch {
+      this.urgentCount = 0;
+    }
   }
 
   private _navigate(path: string) {

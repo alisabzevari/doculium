@@ -2,12 +2,9 @@ import { LitElement, html } from 'lit';
 import { customElement, state, query } from 'lit/decorators.js';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import { marked } from 'marked';
-import { getDocument, getActionItemsByDocument, deleteDocument, addAnalysisJob, updateDocument, resetDocumentForAnalysis } from '../db/document-store.ts';
-import { processQueue } from '../services/analysis-queue.ts';
-import { getStorageProvider } from '../services/storage/registry.ts';
-import type { Document, ActionItem } from '../db/schema.ts';
+import { runtime } from '../domain/runtime.ts';
+import type { Document, DocumentId, ActionItem, AnalysisJobId } from '../domain/runtime.ts';
 import { v4 as uuid } from 'uuid';
-import { stripCodeFence } from '../utils/markdown.ts';
 
 marked.setOptions({ breaks: true, gfm: true });
 
@@ -35,39 +32,43 @@ export class DocumentDetail extends LitElement {
   }
  }
 
- async connectedCallback() {
-  super.connectedCallback();
-  const path = window.location.pathname;
-  const id = path.split('/library/')[1];
-  if (id) {
-   this.doc = await getDocument(id) ?? null;
-   if (this.doc) {
-    await this._loadActionItems();
-    const provider = await getStorageProvider();
-    this.noHandle = !(await provider.isReady());
-    if (!this.noHandle) {
-      await this._loadFile();
+  async connectedCallback() {
+   super.connectedCallback();
+   const path = window.location.pathname;
+   const id = path.split('/library/')[1];
+   if (id) {
+    try {
+      this.doc = await runtime.documents.getDocument(runtime.util.brandId<DocumentId>(id)) ?? null;
+    } catch {
+      this.doc = null;
+    }
+    if (this.doc) {
+     await this._loadActionItems();
+     const provider = await runtime.storage.getStorageProvider();
+     this.noHandle = !(await provider.isReady());
+     if (!this.noHandle) {
+       await this._loadFile();
+     }
     }
    }
+   this.addEventListener('action-items-changed', this._loadActionItems);
   }
-  this.addEventListener('action-items-changed', this._loadActionItems);
- }
 
  disconnectedCallback() {
   super.disconnectedCallback();
   this.removeEventListener('action-items-changed', this._loadActionItems);
  }
 
- private async _loadActionItems() {
-  if (this.doc) {
-   this.actionItems = await getActionItemsByDocument(this.doc.id);
+  private async _loadActionItems() {
+   if (this.doc) {
+    this.actionItems = await runtime.actionItems.getActionItemsByDocument(this.doc.id);
+   }
   }
- }
 
    private async _loadFile() {
     if (!this.doc) return;
     try {
-     const provider = await getStorageProvider();
+     const provider = await runtime.storage.getStorageProvider();
      const filePath = this.doc.storedPath || this.doc.originalPath;
      this.docFile = await provider.getFile(filePath);
     } catch (err: any) {
@@ -77,23 +78,26 @@ export class DocumentDetail extends LitElement {
 
   private async _deleteDoc() {
     if (!this.doc) return;
-    const ok = await this.confirmDialog.confirm(`Delete "${this.doc.suggestedFilename || this.doc.originalName}"? This cannot be undone.`);
+    const displayName = this.doc.status === 'analyzed'
+      ? (this.doc.result.suggestedFilename || this.doc.originalName)
+      : this.doc.originalName;
+    const ok = await this.confirmDialog.confirm(`Delete "${displayName}"? This cannot be undone.`);
     if (!ok) return;
-    await deleteDocument(this.doc.id);
+    await runtime.documents.deleteDocument(this.doc.id);
     window.dispatchEvent(new CustomEvent('navigate', { detail: { path: '/library' } }));
   }
 
   private async _analyze() {
     if (!this.doc || this.analyzing) return;
     this.analyzing = true;
-    const now = new Date().toISOString();
+    const now = Temporal.Now.instant();
     if (this.doc.status === 'analyzed') {
-      await resetDocumentForAnalysis(this.doc.id);
+      await runtime.documents.resetDocumentForAnalysis(this.doc.id);
     } else {
-      await updateDocument(this.doc.id, { status: 'pending', error: null });
+      await runtime.documents.updateDocument(this.doc.id, { error: null });
     }
-    await addAnalysisJob({
-      id: uuid(),
+    await runtime.analysisJobs.addAnalysisJob({
+      id: runtime.util.brandId<AnalysisJobId>(uuid()),
       documentId: this.doc.id,
       status: 'queued',
       provider: '',
@@ -107,11 +111,11 @@ export class DocumentDetail extends LitElement {
       updatedAt: now,
     });
     try {
-      await processQueue([this.doc.id], (p) => {
+      await runtime.services.processQueue([this.doc.id], (p) => {
         this.requestUpdate();
       });
     } catch {}
-    this.doc = (await getDocument(this.doc.id)) ?? null;
+    this.doc = (await runtime.documents.getDocument(this.doc.id)) ?? null;
     this.analyzing = false;
     if (this.doc) {
       this._loadActionItems();
@@ -122,6 +126,11 @@ export class DocumentDetail extends LitElement {
    if (!this.doc) return html`<div class="p-6"><span class="loading loading-spinner loading-lg"></span></div>`;
 
    const d = this.doc;
+   const r = d.status === 'analyzed' ? d.result : null;
+   const displayText = d.status === 'pending' ? ''
+     : d.status === 'converted' || d.status === 'analyzed' ? d.markdown
+     : d.status === 'error' ? (d.markdown || d.extractedText)
+     : d.extractedText;
    return html`
      <div class="p-6 max-w-4xl mx-auto space-y-6">
       <button class="tooltip btn btn-ghost btn-sm" data-tip="Back to Library" @click=${() => window.dispatchEvent(new CustomEvent('navigate', { detail: { path: '/library' } }))}>
@@ -132,12 +141,12 @@ export class DocumentDetail extends LitElement {
       <div class="bg-base-200 p-4 rounded-box">
        <div class="flex items-start justify-between gap-3 flex-wrap">
          <div class="min-w-0 flex-1">
-           <h1 class="text-lg font-bold truncate" title="${d.suggestedFilename || d.originalName}">${d.suggestedFilename || d.originalName}</h1>
+           <h1 class="text-lg font-bold truncate" title="${r?.suggestedFilename || d.originalName}">${r?.suggestedFilename || d.originalName}</h1>
           <div class="flex items-center gap-2 mt-1 flex-wrap">
            <p class="text-xs opacity-50 truncate" title="${d.storedPath || d.originalPath}">${d.storedPath || d.originalPath}</p>
-           <span class="badge badge-xs gap-1 ${d.urgency === 'critical' ? 'badge-error' : d.urgency === 'high' ? 'badge-warning' : 'badge-ghost'}">
-            ${d.urgency}</span>
-           ${d.taxRelevant ? html`<span class="badge badge-xs badge-warning">Tax</span>` : ''}
+           ${r?.urgency ? html`<span class="badge badge-xs gap-1 ${r.urgency === 'critical' ? 'badge-error' : r.urgency === 'high' ? 'badge-warning' : 'badge-ghost'}">
+            ${r.urgency}</span>` : ''}
+           ${r?.taxRelevant ? html`<span class="badge badge-xs badge-warning">Tax</span>` : ''}
            ${d.status === 'error' ? html`<span class="badge badge-xs badge-error">Failed</span>` : ''}
            ${d.status === 'pending' ? html`<span class="badge badge-xs badge-info">Pending</span>` : ''}
           </div>
@@ -179,49 +188,48 @@ export class DocumentDetail extends LitElement {
 
        <div class="bg-base-200 p-4 space-y-3">
         <div class="flex flex-wrap gap-3 text-sm">
-          <div><span class="opacity-50">Category:</span> <strong>${d.category}</strong></div>
+          <div><span class="opacity-50">Category:</span> <strong>${r?.category ?? ''}</strong></div>
           ${(() => {
-            const fmt = (s: string) => s.slice(0, 10);
-            if (d.dateFrom && d.dateTo) return html`<div><span class="opacity-50">Date:</span> <strong>${fmt(d.dateFrom)} → ${fmt(d.dateTo)}</strong></div>`;
-            if (d.dateFrom) return html`<div><span class="opacity-50">Date:</span> <strong>${fmt(d.dateFrom)}</strong></div>`;
-            if (d.year) return html`<div><span class="opacity-50">Year:</span> <strong>${d.year}</strong></div>`;
+            if (r?.dateFrom && r.dateTo) return html`<div><span class="opacity-50">Date:</span> <strong>${r.dateFrom} → ${r.dateTo}</strong></div>`;
+            if (r?.dateFrom) return html`<div><span class="opacity-50">Date:</span> <strong>${r.dateFrom}</strong></div>`;
+            if (r?.year) return html`<div><span class="opacity-50">Year:</span> <strong>${r.year}</strong></div>`;
             return '';
           })()}
-          ${d.month ? html`<div><span class="opacity-50">Month:</span> <strong>${d.month}</strong></div>` : ''}
+          ${r?.month ? html`<div><span class="opacity-50">Month:</span> <strong>${r.month}</strong></div>` : ''}
          ${d.storedPath ? html`<div class="flex min-w-0 gap-1"><span class="opacity-50 shrink-0">Location:</span> <span class="truncate min-w-0 font-bold" title="${d.storedPath}">${d.storedPath}</span></div>` : ''}
         </div>
 
         ${d.status === 'error' ? html`
          <div class="alert alert-error text-sm">
-          <span>${d.error || 'Analysis failed'}</span>
+          <span>${d.error.message}</span>
          </div>
         ` : d.status === 'pending' ? html`
          <div class="alert alert-info text-sm">
           <span>Pending analysis</span>
          </div>
-        ` : d.status === 'analyzing' ? html`
+        ` : this.analyzing ? html`
          <div class="alert alert-info text-sm">
           <span class="loading loading-spinner loading-xs mr-2"></span>
           Analyzing...
          </div>
         ` : ''}
 
-        ${d.confidence > 0 ? html`
-         <div class="text-xs opacity-50">AI Confidence: ${Math.round(d.confidence * 100)}%</div>
+        ${r?.confidence ? html`
+         <div class="text-xs opacity-50">AI Confidence: ${Math.round(r.confidence * 100)}%</div>
         ` : ''}
        </div>
 
-       ${d.summary ? html`
+       ${r?.summary ? html`
         <div class="bg-base-200 p-4">
          <h2 class="font-semibold mb-2">Summary</h2>
-         <p class="text-sm">${d.summary}</p>
+         <p class="text-sm">${r.summary}</p>
         </div>
        ` : ''}
 
-       ${d.audience ? html`
+       ${r?.audience ? html`
         <div class="bg-base-200 p-4">
          <h2 class="font-semibold mb-2">Audience</h2>
-         <p class="text-sm">${d.audience}</p>
+         <p class="text-sm">${r.audience}</p>
         </div>
        ` : ''}
 
@@ -232,9 +240,9 @@ export class DocumentDetail extends LitElement {
         </div>
        ` : ''}
 
-       ${d.tags.length > 0 ? html`
+       ${r?.tags.length ? html`
         <div class="flex flex-wrap gap-2">
-         ${d.tags.map(t => html`<span class="badge badge-outline">${t}</span>`)}
+         ${r.tags.map(t => html`<span class="badge badge-outline">${t}</span>`)}
         </div>
        ` : ''}
 
@@ -243,9 +251,9 @@ export class DocumentDetail extends LitElement {
 
       ${this.activeTab === 'text' ? html`
        <div class="bg-base-200 p-4">
-        ${d.extractedText ? html`
+        ${displayText ? html`
          <div class="markdown-body text-sm overflow-auto max-h-[70vh] leading-relaxed">
-           ${unsafeHTML(marked.parse(stripCodeFence(d.extractedText)) as string)}
+           ${unsafeHTML(marked.parse(runtime.util.stripCodeFence(displayText)) as string)}
          </div>
         ` : html`
          <p class="text-sm opacity-50 text-center py-8">No extracted text available.</p>
@@ -285,7 +293,7 @@ export class DocumentDetail extends LitElement {
 
      ${this.activeTab === 'chat' ? html`
       <div class="bg-base-200">
-        <document-chat .extractedText=${d.extractedText} .documentId=${d.id}></document-chat>
+        <document-chat .document=${d}></document-chat>
       </div>
      ` : ''}
      </div>

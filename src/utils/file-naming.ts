@@ -7,16 +7,15 @@ export function sanitizeFilename(name: string): string {
 
 export function generateFilename(
   title: string,
-  date: string | null,
+  date: Temporal.PlainDate | null,
   category: string,
   ext: string,
 ): string {
   const parts: string[] = [];
 
   if (date) {
-    parts.push(date.slice(0, 10));
+    parts.push(date.toString());
   }
-
   const clean = title
     .replace(/[<>:"/\\|?*]/g, '')
     .replace(/\s+/g, '_')

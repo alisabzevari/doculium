@@ -1,8 +1,12 @@
 import { extractTextFromPDF } from '../utils/pdf-parser.ts';
-import { addDocument, findDocumentByHash, findDocumentByDropboxHash, updateDocument, addAnalysisJob } from '../db/document-store.ts';
 import { v4 as uuid } from 'uuid';
+import { brandId } from '../domain/model/id.ts';
+import type { DocumentId } from '../domain/model/document.ts';
+import type { AnalysisJobId } from '../domain/model/analysis-job.ts';
 import { getStorageProvider } from './storage/registry.ts';
 import { computeFileHash, readFileAsText } from './storage/utils.ts';
+import type { DocumentRepository } from '../db/document-repository.ts';
+import type { AnalysisJobRepository } from '../db/analysis-job-repository.ts';
 
 export interface ScanProgress {
   total: number;
@@ -12,7 +16,13 @@ export interface ScanProgress {
   skipped: number;
 }
 
+export interface BulkImportDeps {
+  documents: DocumentRepository;
+  analysisJobs: AnalysisJobRepository;
+}
+
 export async function scanAndImport(
+  deps: BulkImportDeps,
   onProgress?: (p: ScanProgress) => void,
 ): Promise<{ imported: number; skipped: number }> {
   const provider = await getStorageProvider();
@@ -31,6 +41,7 @@ export async function scanAndImport(
     });
   }
 
+  const { documents } = deps;
   const total = allEntries.length;
   let imported = 0;
   let skipped = 0;
@@ -43,33 +54,29 @@ export async function scanAndImport(
         try {
           // Fast path: use provider hash (e.g. Dropbox content_hash) to skip download
           if (entry.hash) {
-            const existing = await findDocumentByDropboxHash(entry.hash);
+            const existing = await documents.findDocumentByDropboxHash(entry.hash);
             if (existing) return null;
           }
 
           const file = await provider.getFile(entry.path);
           const hash = await computeFileHash(file);
 
-          const existing = await findDocumentByHash(hash);
+          const existing = await documents.findDocumentByHash(hash);
           if (existing) {
             // Backfill dropboxContentHash for files imported before we tracked it
             if (entry.hash && !existing.dropboxContentHash) {
-              await updateDocument(existing.id, { dropboxContentHash: entry.hash });
+              await documents.updateDocument(existing.id, { dropboxContentHash: entry.hash });
             }
             return null;
           }
 
           const isOrganized = entry.path.includes('/');
-          let orgYear: number | null = null;
-          let orgCategory = '';
           let storedPath: string | null = null;
 
           if (isOrganized) {
             const parts = entry.path.split('/');
             const yearNum = parseInt(parts[0], 10);
             if (!isNaN(yearNum) && yearNum >= 1900 && yearNum <= 2100) {
-              orgYear = yearNum;
-              orgCategory = parts[1] || '';
               storedPath = entry.path;
             }
           }
@@ -81,9 +88,9 @@ export async function scanAndImport(
             try { extractedText = await readFileAsText(file); } catch { extractedText = ''; }
           }
 
-          const now = new Date().toISOString();
-          await addDocument({
-            id: uuid(),
+          const now = Temporal.Now.instant();
+          await documents.addDocument({
+            id: brandId<DocumentId>(uuid()),
             originalName: entry.name,
             originalPath: entry.path,
             storedPath,
@@ -92,11 +99,7 @@ export async function scanAndImport(
             fileHash: hash,
             dropboxContentHash: entry.hash,
             extractedText,
-            summary: '', audience: '', urgency: 'medium', taxRelevant: false,
-            category: orgCategory,
-            year: orgYear,
-            month: null, dateFrom: null, dateTo: null, suggestedFilename: null,
-            tags: [], confidence: 0, status: 'pending', error: null,
+            status: 'imported',
             createdAt: now, updatedAt: now, syncedAt: null,
           });
           return true;
@@ -120,6 +123,7 @@ export async function scanAndImport(
 }
 
 export async function scanAndImportRoot(
+  deps: BulkImportDeps,
   onProgress?: (p: ScanProgress) => void,
 ): Promise<{ imported: number; skipped: number }> {
   const provider = await getStorageProvider();
@@ -138,6 +142,7 @@ export async function scanAndImportRoot(
     });
   }
 
+  const { documents, analysisJobs } = deps;
   const total = rootEntries.length;
   let imported = 0;
   let skipped = 0;
@@ -149,17 +154,17 @@ export async function scanAndImportRoot(
       batch.map(async (entry) => {
         try {
           if (entry.hash) {
-            const existing = await findDocumentByDropboxHash(entry.hash);
+            const existing = await documents.findDocumentByDropboxHash(entry.hash);
             if (existing) return null;
           }
 
           const file = await provider.getFile(entry.path);
           const hash = await computeFileHash(file);
 
-          const existing = await findDocumentByHash(hash);
+          const existing = await documents.findDocumentByHash(hash);
           if (existing) {
             if (entry.hash && !existing.dropboxContentHash) {
-              await updateDocument(existing.id, { dropboxContentHash: entry.hash });
+              await documents.updateDocument(existing.id, { dropboxContentHash: entry.hash });
             }
             return null;
           }
@@ -171,9 +176,9 @@ export async function scanAndImportRoot(
             try { extractedText = await readFileAsText(file); } catch { extractedText = ''; }
           }
 
-          const now = new Date().toISOString();
-          const docId = uuid();
-          await addDocument({
+          const now = Temporal.Now.instant();
+          const docId = brandId<DocumentId>(uuid());
+          await documents.addDocument({
             id: docId,
             originalName: entry.name,
             originalPath: entry.path,
@@ -183,16 +188,12 @@ export async function scanAndImportRoot(
             fileHash: hash,
             dropboxContentHash: entry.hash,
             extractedText,
-            summary: '', audience: '', urgency: 'medium', taxRelevant: false,
-            category: '',
-            year: null,
-            month: null, dateFrom: null, dateTo: null, suggestedFilename: null,
-            tags: [], confidence: 0, status: 'pending', error: null,
+            status: 'imported',
             createdAt: now, updatedAt: now, syncedAt: null,
           });
 
-          await addAnalysisJob({
-            id: uuid(),
+          await analysisJobs.addAnalysisJob({
+            id: brandId<AnalysisJobId>(uuid()),
             documentId: docId,
             status: 'queued',
             provider: '',

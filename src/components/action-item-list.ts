@@ -1,8 +1,8 @@
 import { LitElement, html } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
 import { repeat } from 'lit/directives/repeat.js';
-import { markActionItemDone } from '../db/document-store.ts';
-import type { ActionItem } from '../db/schema.ts';
+import { runtime } from '../domain/runtime.ts';
+import type { ActionItem, ActionItemId } from '../domain/runtime.ts';
 
 @customElement('action-item-list')
 export class ActionItemList extends LitElement {
@@ -15,7 +15,7 @@ export class ActionItemList extends LitElement {
     const checkbox = e.target as HTMLInputElement;
     const id = checkbox.dataset.id;
     if (id) {
-      await markActionItemDone(id);
+      await runtime.actionItems.markActionItemDone(runtime.util.brandId<ActionItemId>(id));
       this.requestUpdate();
     }
   }
@@ -46,7 +46,7 @@ export class ActionItemList extends LitElement {
                     ${item.urgency}
                   </span>
                   ${item.dueDate ? html`<span class="text-xs opacity-50">Due ${item.dueDate}</span>` : ''}
-                  ${item.completedAt ? html`<span class="text-xs opacity-40">Done ${new Date(item.completedAt).toLocaleDateString()}</span>` : ''}
+                  ${item.completedAt ? html`<span class="text-xs opacity-40">Done ${item.completedAt.toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}</span>` : ''}
                 </div>
               </div>
             </div>

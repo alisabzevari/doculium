@@ -1,8 +1,10 @@
-import { db, getDefaultCategories } from './schema.ts';
-import { getClient } from './turso-sync.ts';
+import { brandId } from '../domain/model/id.ts';
+import type { AppSettingsRecordId } from '../domain/model/app-settings.ts';
+import type { AppSettingsRepository } from './app-settings-repository.ts';
+import type { CategoryRepository } from './category-repository.ts';
+import type { Category, CategoryId } from '../domain/model/category.ts';
 
 export interface AIProviderConfig {
-  type: 'openai-compatible' | 'local';
   baseUrl: string;
   apiKey: string;
   model: string;
@@ -76,7 +78,6 @@ function envDefaults(): Partial<AppSettings> {
   const env = import.meta.env as Record<string, string>;
   return {
     aiProvider: {
-      type: (env.VITE_DOCULIUM_AI_TYPE as any) || 'openai-compatible',
       baseUrl: env.VITE_DOCULIUM_BASE_URL || 'https://api.openai.com',
       apiKey: env.VITE_DOCULIUM_API_KEY || '',
       model: env.VITE_DOCULIUM_MODEL || 'gpt-4o',
@@ -97,7 +98,6 @@ function localStorageDefaults(): Partial<AppSettings> {
 
 const LOCAL_FALLBACKS: AppSettings = {
   aiProvider: {
-    type: 'openai-compatible',
     baseUrl: 'https://api.openai.com',
     apiKey: '',
     model: 'gpt-4o',
@@ -112,66 +112,82 @@ const LOCAL_FALLBACKS: AppSettings = {
   categories: ['Home', 'Education', 'Car', 'Medical', 'Misc', 'Work'],
 };
 
-export async function getSettings(): Promise<AppSettings> {
-  const local = localStorageDefaults();
-  const env = envDefaults();
+const DEFAULT_CATEGORIES: Omit<Category, 'createdAt' | 'updatedAt'>[] = [
+  { id: brandId<CategoryId>('cat-home'), name: 'Home', icon: '🏠', color: 'primary', isBuiltIn: true, order: 0 },
+  { id: brandId<CategoryId>('cat-education'), name: 'Education', icon: '🎓', color: 'secondary', isBuiltIn: true, order: 1 },
+  { id: brandId<CategoryId>('cat-car'), name: 'Car', icon: '🚗', color: 'error', isBuiltIn: true, order: 2 },
+  { id: brandId<CategoryId>('cat-medical'), name: 'Medical', icon: '🏥', color: 'success', isBuiltIn: true, order: 3 },
+  { id: brandId<CategoryId>('cat-misc'), name: 'Misc', icon: '📋', color: 'ghost', isBuiltIn: true, order: 4 },
+  { id: brandId<CategoryId>('cat-work'), name: 'Work', icon: '💼', color: 'warning', isBuiltIn: true, order: 5 },
+];
 
-  let prompts: Partial<Pick<AppSettings, 'analysisPrompt' | 'searchPrompt' | 'chatPrompt' | 'improvePrompt'>> = {};
-  try {
-    const row = await db.appSettings.get('default');
-    if (row) {
-      prompts = {
-        analysisPrompt: row.analysisPrompt,
-        searchPrompt: row.searchPrompt,
-        chatPrompt: row.chatPrompt,
-        improvePrompt: row.improvePrompt,
-      };
-    }
-  } catch { /* table may not exist yet on first load */ }
+// Application settings with constructor-injected repositories. Repositories may
+// be null before a Turso connection exists — reads/writes then degrade to
+// local-only (localStorage) behavior instead of throwing.
+export class Settings {
+  constructor(
+    private appSettings: AppSettingsRepository | null,
+    private categories: CategoryRepository | null,
+  ) {}
 
-  return {
-    ...LOCAL_FALLBACKS,
-    ...env,
-    ...local,
-    ...prompts,
-  };
-}
-
-export async function saveSettings(settings: AppSettings): Promise<void> {
-  const now = new Date().toISOString();
-
-  const appSettingsRow = {
-    id: 'default',
-    analysisPrompt: settings.analysisPrompt,
-    searchPrompt: settings.searchPrompt,
-    chatPrompt: settings.chatPrompt,
-    improvePrompt: settings.improvePrompt,
-    updatedAt: now,
-  };
-
-  const client = getClient();
-  if (client) {
-    await client.execute({
-      sql: `INSERT OR REPLACE INTO app_settings (id, analysisPrompt, searchPrompt, chatPrompt, improvePrompt, updatedAt) VALUES (?, ?, ?, ?, ?, ?)`,
-      args: [appSettingsRow.id, appSettingsRow.analysisPrompt, appSettingsRow.searchPrompt, appSettingsRow.chatPrompt, appSettingsRow.improvePrompt, appSettingsRow.updatedAt],
-    });
+  getDefaultCategories(): Category[] {
+    const now = Temporal.Now.instant();
+    return DEFAULT_CATEGORIES.map((c) => ({ ...c, createdAt: now, updatedAt: now }));
   }
 
-  await db.appSettings.put(appSettingsRow);
+  async get(): Promise<AppSettings> {
+    const local = localStorageDefaults();
+    const env = envDefaults();
 
-  localStorage.setItem(STORAGE_KEY, JSON.stringify({
-    aiProvider: settings.aiProvider,
-    tursoUrl: settings.tursoUrl,
-    tursoToken: settings.tursoToken,
-    theme: settings.theme,
-    categories: settings.categories,
-  }));
-}
+    let prompts: Partial<Pick<AppSettings, 'analysisPrompt' | 'searchPrompt' | 'chatPrompt' | 'improvePrompt'>> = {};
+    try {
+      const row = await this.appSettings?.getAppSettings();
+      if (row) {
+        prompts = {
+          analysisPrompt: row.analysisPrompt,
+          searchPrompt: row.searchPrompt,
+          chatPrompt: row.chatPrompt,
+          improvePrompt: row.improvePrompt,
+        };
+      }
+    } catch { /* not connected yet — use defaults */ }
 
-export async function seedCategories(): Promise<void> {
-  const count = await db.categories.count();
-  if (count === 0) {
-    const cats = await getDefaultCategories();
-    await db.categories.bulkAdd(cats);
+    return {
+      ...LOCAL_FALLBACKS,
+      ...env,
+      ...local,
+      ...prompts,
+    };
+  }
+
+  async save(settings: AppSettings): Promise<void> {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      aiProvider: settings.aiProvider,
+      tursoUrl: settings.tursoUrl,
+      tursoToken: settings.tursoToken,
+      theme: settings.theme,
+      categories: settings.categories,
+    }));
+
+    try {
+      await this.appSettings?.saveAppSettings({
+        id: brandId<AppSettingsRecordId>('default'),
+        analysisPrompt: settings.analysisPrompt,
+        searchPrompt: settings.searchPrompt,
+        chatPrompt: settings.chatPrompt,
+        improvePrompt: settings.improvePrompt,
+        updatedAt: Temporal.Now.instant(),
+      });
+    } catch { /* not connected yet — will be pushed after initTurso */ }
+  }
+
+  async seedCategories(): Promise<void> {
+    try {
+      if (!this.categories) return;
+      if (await this.categories.getCategoryCount() > 0) return;
+      for (const cat of this.getDefaultCategories()) {
+        await this.categories.addCategory(cat);
+      }
+    } catch { /* not connected yet */ }
   }
 }
